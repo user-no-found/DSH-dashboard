@@ -2,8 +2,8 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import type { Config } from '../config.js'
-import type { Commit, Day, GitSnapshot } from '../shared/contracts.js'
-import { hourIndex } from './day.js'
+import type { Commit, GitSnapshot, UsageRange } from '../shared/contracts.js'
+import { rangeIndex } from './range.js'
 
 const execute = promisify(execFile)
 const object = (value: unknown): Record<string, unknown> => {
@@ -35,13 +35,13 @@ export async function mapLimited<T, R>(values: readonly T[], limit: number, acti
   }))
   return results
 }
-/** Sum unique non-merge commit records selected by repository and civil day. */
-export function aggregateGit(records: readonly Commit[], day: Day, selected: string | null): Pick<GitSnapshot, 'additions' | 'deletions' | 'net' | 'commits' | 'hours'> {
-  const hours = day.hours.map(() => ({ additions: 0, deletions: 0, commits: 0 }))
+/** Sum unique non-merge commit records selected by repository and civil date interval. */
+export function aggregateGit(records: readonly Commit[], range: UsageRange, selected: string | null): Pick<GitSnapshot, 'additions' | 'deletions' | 'net' | 'commits' | 'hours'> {
+  const hours = range.buckets.map(() => ({ additions: 0, deletions: 0, commits: 0 }))
   const seen = new Set<string>()
   let additions = 0, deletions = 0, commits = 0
   for (const commit of records) {
-    const index = hourIndex(day, commit.time), key = `${commit.repository}:${commit.sha}`
+    const index = rangeIndex(range, commit.time), key = `${commit.repository}:${commit.sha}`
     if (index < 0 || (selected && commit.repository !== selected) || seen.has(key)) continue
     seen.add(key)
     additions += commit.additions; deletions += commit.deletions; commits++
@@ -51,97 +51,138 @@ export function aggregateGit(records: readonly Commit[], day: Day, selected: str
   return { additions, deletions, net: additions - deletions, commits, hours }
 }
 
-/** Cached, cancellable account scan; it never reads or returns authentication secrets. */
+type State = Omit<GitSnapshot, 'selected' | 'additions' | 'deletions' | 'net' | 'commits' | 'hours' | 'repositoryStats'>
+interface Scan {
+  abort: AbortController; expires: number; pending: Promise<void> | undefined
+  records: Commit[]; failed: Set<string>; state: State; usable: boolean
+}
+const initial = (): State => ({ status: 'loading', updatedAt: null, message: null, account: null,
+  repositoryCount: 0, scannedCount: 0, repositories: [] })
+
+/** Bounded interval cache; one queued account scan owns all gh concurrency. */
 export class GitCollector {
-  private readonly abort = new AbortController()
-  private pending: Promise<void> | undefined
-  private day = ''
-  private expires = 0
-  private records: Commit[] = []
-  private state: Omit<GitSnapshot, 'selected' | 'additions' | 'deletions' | 'net' | 'commits' | 'hours'> = {
-    status: 'loading', updatedAt: null, message: null, account: null, repositoryCount: 0, scannedCount: 0, repositories: [],
-  }
+  private readonly scans = new Map<string, Scan>()
+  private readonly tasks = new Set<Promise<void>>()
+  private queue: Promise<void> = Promise.resolve()
+  private closed = false
   constructor(private readonly config: Config['github'], private readonly report?: (repository: string, error: unknown) => void) {}
 
-  private async request(endpoint: string, filter: string): Promise<unknown> {
-    const { stdout } = await execute(this.config.command, ['api', endpoint, '--method', 'GET',
-      '--jq', filter], {
-      signal: this.abort.signal, timeout: this.config.timeoutSeconds * 1000, maxBuffer: 16 * 1024 * 1024,
+  private async request(scan: Scan, endpoint: string, filter: string): Promise<unknown> {
+    scan.abort.signal.throwIfAborted()
+    const { stdout } = await execute(this.config.command, ['api', endpoint, '--method', 'GET', '--jq', filter], {
+      signal: scan.abort.signal, timeout: this.config.timeoutSeconds * 1000, maxBuffer: 16 * 1024 * 1024,
       env: { ...process.env, GH_PROMPT_DISABLED: '1' },
     })
     return JSON.parse(stdout)
   }
-  private async api(endpoint: string, filter: string, paginate = false): Promise<unknown> {
-    if (!paginate) return this.request(endpoint, filter)
+  private async api(scan: Scan, endpoint: string, filter: string, paginate = false): Promise<unknown> {
+    if (!paginate) return this.request(scan, endpoint, filter)
     const pages: unknown[][] = []
     for (let page = 1; ; page++) {
       const url = new URL(endpoint, 'https://api.github.com/')
       url.searchParams.set('page', String(page))
-      const result = await this.request(`${url.pathname.slice(1)}${url.search}`, filter)
+      const result = await this.request(scan, `${url.pathname.slice(1)}${url.search}`, filter)
       if (!Array.isArray(result)) throw new Error('Invalid GitHub page')
       pages.push(result)
       if (result.length < 100) return pages
     }
   }
-  private async repository(name: string, day: Day): Promise<Commit[]> {
-    const branches = paged(await this.api(`repos/${name}/branches?per_page=100`, '.', true))
+  private async repository(scan: Scan, name: string, range: UsageRange): Promise<Commit[]> {
+    const branches = paged(await this.api(scan, `repos/${name}/branches?per_page=100`, '.', true))
       .map(value => string(object(value).name))
     const commits = new Map<string, number>()
     for (const branch of branches) {
-      const params = new URLSearchParams({ sha: branch, since: new Date(day.start).toISOString(), until: new Date(day.end - 1).toISOString(), per_page: '100' })
-      const rows = paged(await this.api(`repos/${name}/commits?${params}`, '[.[]|{sha,parents,commit:{committer:.commit.committer}}]', true))
+      const params = new URLSearchParams({ sha: branch, since: new Date(range.start).toISOString(), until: new Date(range.end - 1).toISOString(), per_page: '100' })
+      const rows = paged(await this.api(scan, `repos/${name}/commits?${params}`, '[.[]|{sha,parents,commit:{committer:.commit.committer}}]', true))
       for (const value of rows) {
         const row = object(value), parents = row.parents
         if (!Array.isArray(parents)) throw new Error('Invalid commit parents')
         if (parents.length > 1) continue
         const time = Date.parse(string(object(object(row.commit).committer).date))
-        if (hourIndex(day, time) >= 0) commits.set(string(row.sha), time)
+        if (rangeIndex(range, time) >= 0) commits.set(string(row.sha), time)
       }
     }
     const records: Commit[] = []
     for (const [sha, time] of commits) {
-      const stats = object(await this.api(`repos/${name}/commits/${sha}`, '.stats'))
+      const stats = object(await this.api(scan, `repos/${name}/commits/${sha}`, '.stats'))
       records.push({ repository: name, sha, time, additions: count(stats.additions), deletions: count(stats.deletions) })
     }
     return records
   }
-  private async collect(day: Day): Promise<void> {
-    const account = string(object(await this.api('user', '{login:.login}')).login)
-    const repos = paged(await this.api('user/repos?affiliation=owner&per_page=100&sort=full_name', '[.[]|{full_name}]', true))
-      .map(value => ({ name: string(object(value).full_name) }))
-    this.state = { ...this.state, account, repositories: repos.map(repo => repo.name), repositoryCount: repos.length, scannedCount: 0 }
+  private async collect(scan: Scan, range: UsageRange): Promise<void> {
+    const account = string(object(await this.api(scan, 'user', '{login:.login}')).login)
+    const repos = paged(await this.api(scan, 'user/repos?affiliation=owner&per_page=100&sort=full_name', '[.[]|{full_name}]', true))
+      .map(value => string(object(value).full_name))
+    scan.state = { ...scan.state, account, repositories: repos, repositoryCount: repos.length, scannedCount: 0 }
     const results = await mapLimited(repos, this.config.concurrency, async repo => {
-      const records = await this.repository(repo.name, day)
-      this.state.scannedCount++
-      return records
+      scan.abort.signal.throwIfAborted()
+      try { return await this.repository(scan, repo, range) }
+      finally { scan.state.scannedCount++ }
     })
-    this.abort.signal.throwIfAborted()
-    this.records = results.flatMap(result => result.status === 'fulfilled' ? result.value : [])
-    const failed = results.filter(result => result.status === 'rejected').length
-    results.forEach((result, index) => { if (result.status === 'rejected') this.report?.(repos[index]!.name, result.reason) })
-    this.state = { ...this.state, status: failed ? (failed === repos.length ? 'unavailable' : 'partial') : 'ready',
-      updatedAt: Date.now(), message: failed ? `${failed} 个仓库未能完成统计，当前为可读取部分` : null }
+    scan.abort.signal.throwIfAborted()
+    scan.records = results.flatMap(result => result.status === 'fulfilled' ? result.value : [])
+    scan.failed = new Set(repos.filter((_, index) => results[index]!.status === 'rejected'))
+    results.forEach((result, index) => { if (result.status === 'rejected') this.report?.(repos[index]!, result.reason) })
+    const failed = scan.failed.size
+    scan.usable = failed < repos.length || repos.length === 0
+    scan.state = { ...scan.state, scannedCount: repos.length - failed,
+      status: failed ? (failed === repos.length ? 'unavailable' : 'partial') : 'ready', updatedAt: Date.now(),
+      message: failed ? `${failed} 个仓库未能完成统计，汇总仅包含可读取部分` : null }
   }
-  /** Start refresh without blocking resource rendering; keep failures distinct from zero activity. */
-  snapshot(day: Day, selected: string | null): GitSnapshot {
-    if (!this.config.enabled) return { ...this.state, status: 'unavailable', message: 'GitHub 统计已关闭', selected,
-      additions: null, deletions: null, net: null, commits: null, hours: [] }
-    const key = `${day.key}:${day.zone}`
-    if (this.day !== key && !this.pending) {
-      this.day = key; this.expires = 0; this.records = []
-      this.state = { ...this.state, status: 'loading', updatedAt: null, message: null }
-    }
-    if (!this.pending && Date.now() >= this.expires) {
-      this.expires = Date.now() + this.config.cacheSeconds * 1000
-      this.pending = this.collect(day).catch(() => {
-        if (!this.abort.signal.aborted) this.state = { ...this.state, status: 'unavailable', updatedAt: Date.now(), message: 'GitHub 暂不可用，请检查主机上的 gh 授权、网络或 API 额度' }
-      }).finally(() => { this.pending = undefined })
-    }
-    const totals = aggregateGit(this.day === key ? this.records : [], day, selected)
-    const unknown = this.state.updatedAt === null || this.state.status === 'unavailable' || this.day !== key
-    return { ...this.state, ...totals, selected,
-      ...unknown ? { additions: null, deletions: null, net: null, commits: null } : {} }
+  private start(scan: Scan, range: UsageRange): void {
+    scan.state = { ...scan.state, status: 'loading', message: '正在同步所选区间的全部仓库' }
+    const task = this.queue.then(async () => {
+      if (!scan.abort.signal.aborted) await this.collect(scan, range)
+    }).catch(() => {
+      scan.usable = false
+      if (!scan.abort.signal.aborted) scan.state = { ...scan.state, status: 'unavailable', updatedAt: Date.now(),
+        message: 'GitHub 暂不可用，请检查主机上的 gh 授权、网络或 API 额度' }
+    }).finally(() => {
+      scan.expires = Date.now() + this.config.cacheSeconds * 1000
+      scan.pending = undefined; this.tasks.delete(task)
+    })
+    scan.pending = task; this.tasks.add(task); this.queue = task
   }
-  /** Cancel gh processes and wait for owned work to settle. */
-  async close(): Promise<void> { this.abort.abort(); await this.pending }
+  /** Range switches never expose another range's totals; selecting a repository reuses the scan. */
+  snapshot(range: UsageRange, selected: string | null): GitSnapshot {
+    let scan = this.scans.get(range.key)
+    if (!scan) {
+      scan = { abort: new AbortController(), expires: 0, pending: undefined, records: [], failed: new Set(), state: initial(), usable: false }
+      this.scans.set(range.key, scan)
+    }
+    // Touch the entry so the four most recently requested intervals stay cached.
+    this.scans.delete(range.key); this.scans.set(range.key, scan)
+    while (this.scans.size > 4) {
+      const oldest = this.scans.keys().next().value!
+      this.scans.get(oldest)!.abort.abort(); this.scans.delete(oldest)
+    }
+    if (this.config.enabled && !this.closed && !scan.pending && Date.now() >= scan.expires) this.start(scan, range)
+    const state = scan.state
+    const unavailable = !this.config.enabled || !scan.usable || state.status === 'unavailable'
+    const latest = new Map<string, number>()
+    for (const record of scan.records) if (rangeIndex(range, record.time) >= 0) {
+      latest.set(record.repository, Math.max(latest.get(record.repository) ?? 0, record.time))
+    }
+    const repositoryStats = state.repositories.map(repository => {
+      const totals = aggregateGit(scan.records, range, repository)
+      const unknown = unavailable || scan.failed.has(repository)
+      return { repository, status: unknown ? state.updatedAt === null ? 'loading' as const : 'unavailable' as const : 'ready' as const,
+        lastCommitAt: unknown ? null : latest.get(repository) ?? null,
+        additions: unknown ? null : totals.additions, deletions: unknown ? null : totals.deletions,
+        net: unknown ? null : totals.net, commits: unknown ? null : totals.commits }
+    }).sort((a, b) => (b.lastCommitAt ?? 0) - (a.lastCommitAt ?? 0)
+      || (b.commits ?? -1) - (a.commits ?? -1) || a.repository.localeCompare(b.repository))
+    const unknown = unavailable || !!selected && (!state.repositories.includes(selected) || scan.failed.has(selected))
+    const totals = aggregateGit(scan.records, range, selected)
+    return { ...state, ...totals, selected, repositoryStats, repositories: repositoryStats.map(row => row.repository),
+      ...unknown ? { additions: null, deletions: null, net: null, commits: null } : {},
+      ...selected && unknown && !unavailable ? { status: 'unavailable', message: '所选仓库不属于当前账号或未能完成统计' } : {},
+      ...!this.config.enabled ? { status: 'unavailable', message: 'GitHub 统计已关闭' } : {} }
+  }
+  /** Cancel all queued/running gh work and await teardown. */
+  async close(): Promise<void> {
+    this.closed = true
+    for (const scan of this.scans.values()) scan.abort.abort()
+    await Promise.all(this.tasks)
+  }
 }

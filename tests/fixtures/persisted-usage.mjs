@@ -7,7 +7,7 @@ export async function seedUsage(persistence, version, zone = 'UTC') {
   const message = (seq, turn, model, scale, time) => ({ type: 'assistant/message', seq, time, surfaceOp: 'append', data: {
     turn, step: 1, stream: [],
     message: { id: `dashboard-check-${model}-${seq}`, role: 'assistant', content: [{ type: 'text', text: 'Accounting fixture' }],
-      source: { kind: 'model', provider: 'verification', model } },
+      source: { kind: 'model', provider: 'verification', model: model === 'alpha' ? 'gpt-6.1-sol' : 'claude-sonnet-4-6' } },
     usage: { inputTokens: 100 * scale, outputTokens: 20 * scale, cacheReadTokens: 50 * scale,
       cacheWriteTokens: 10 * scale, totalTokens: 180 * scale },
   } })

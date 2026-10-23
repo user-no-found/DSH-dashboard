@@ -6,7 +6,8 @@ export interface Price {
 }
 export interface Config {
   timezone: string; refreshSeconds: number; resourceCacheSeconds: number; usageCacheSeconds: number
-  github: { enabled: boolean; command: string; cacheSeconds: number; timeoutSeconds: number; concurrency: number }
+  github: { enabled: boolean; command: string; cacheSeconds: number; timeoutSeconds: number; concurrency: number; maxDays: number }
+  gpu: { nvidiaCommand: string; timeoutSeconds: number }
   prices: Price[]
   maxUsageDays: number
 }
@@ -26,6 +27,7 @@ const number = (value: unknown, field: string, min = 0): number => {
 export function resolveConfig(input: unknown): Config {
   const value = object(input, 'dashboard')
   const github = object(value.github ?? {}, 'github')
+  const gpu = object(value.gpu ?? {}, 'gpu')
   const zone = text(value.timezone ?? 'system', 'timezone')
   const timezone = zone === 'system' ? Intl.DateTimeFormat().resolvedOptions().timeZone : zone
   if (!DateTime.now().setZone(timezone).isValid) throw new Error('timezone: invalid IANA time zone')
@@ -36,14 +38,18 @@ export function resolveConfig(input: unknown): Config {
   const prices = value.prices ?? []
   const maxUsageDays = number(value.maxUsageDays ?? 366, 'maxUsageDays', 1)
   if (!Number.isSafeInteger(maxUsageDays) || maxUsageDays > 3660) throw new Error('maxUsageDays: expected integer 1..3660')
+  const maxGitDays = number(github.maxDays ?? 366, 'github.maxDays', 1)
+  if (!Number.isSafeInteger(maxGitDays) || maxGitDays > 3660) throw new Error('github.maxDays: expected integer 1..3660')
   if (!Array.isArray(prices)) throw new Error('prices: expected array')
   return {
     timezone, maxUsageDays, refreshSeconds: number(value.refreshSeconds ?? 3, 'refreshSeconds', 1),
     resourceCacheSeconds: number(value.resourceCacheSeconds ?? 2, 'resourceCacheSeconds', 1),
     usageCacheSeconds: number(value.usageCacheSeconds ?? 15, 'usageCacheSeconds', 1),
+    gpu: { nvidiaCommand: text(gpu.nvidiaCommand ?? 'nvidia-smi', 'gpu.nvidiaCommand'),
+      timeoutSeconds: number(gpu.timeoutSeconds ?? 3, 'gpu.timeoutSeconds', .1) },
     github: { enabled, command: text(github.command ?? 'gh', 'github.command'),
       cacheSeconds: number(github.cacheSeconds ?? 300, 'github.cacheSeconds', 60),
-      timeoutSeconds: number(github.timeoutSeconds ?? 30, 'github.timeoutSeconds', 1), concurrency },
+      timeoutSeconds: number(github.timeoutSeconds ?? 30, 'github.timeoutSeconds', 1), concurrency, maxDays: maxGitDays },
     prices: prices.map((raw, index) => {
       const price = object(raw, `prices[${index}]`)
       return { provider: text(price.provider, 'price.provider'), model: text(price.model, 'price.model'),

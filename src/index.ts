@@ -9,6 +9,7 @@ import { GitCollector } from './host/github.js'
 import { UsageCollector } from './host/usage.js'
 import { sampleResources } from './host/resources.js'
 import type { DashboardSnapshot, ResourceSnapshot } from './shared/contracts.js'
+import { release } from './shared/release.js'
 
 export const name = 'fndsh-dashboard'
 export const inject = ['connection', 'sessionPersistence']
@@ -24,13 +25,23 @@ export function apply(ctx: Context, input: unknown): void {
   ctx.effect(() => ctx.connection.fetch.register({
     path: '/api/fndsh-dashboard/snapshot', methods: ['GET'], requestBody: 'buffered',
     fetch: async request => {
+      const clientBuild = new URL(request.url).searchParams.get('client_build')
+      if (clientBuild && clientBuild !== release.build) return Response.json({ code: 'DASHBOARD_BUILD_MISMATCH', release,
+        error: '页面与后台插件版本不一致。请在插件页重新启用；如提示需要重启，请重启 FnDSH 后刷新页面。' },
+      { status: 409, headers: { 'cache-control': 'no-store' } })
       const selected = new URL(request.url).searchParams.get('repository')
       if (selected !== null && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(selected)) return Response.json({ error: '仓库名称无效' }, { status: 400 })
-      let range
-      try { range = usageRange(new URL(request.url).searchParams, Date.now(), config.timezone, config.maxUsageDays) }
+      let range, gitRange
+      try {
+        const query = new URL(request.url).searchParams
+        range = usageRange(query, Date.now(), config.timezone, config.maxUsageDays)
+        const gitQuery = new URLSearchParams()
+        for (const key of ['days', 'from', 'to']) if (query.has(`git_${key}`)) gitQuery.set(key, query.get(`git_${key}`)!)
+        gitRange = usageRange(gitQuery, Date.now(), config.timezone, config.github.maxDays)
+      }
       catch (error) { return Response.json({ error: error instanceof Error ? error.message : '日期范围无效' }, { status: 400 }) }
       if (!resourceTask && Date.now() >= resourceExpires) {
-        resourceTask = sampleResources().then(value => {
+        resourceTask = sampleResources(config.gpu).then(value => {
           resources = value; resourceExpires = Date.now() + config.resourceCacheSeconds * 1000
           return value
         }).finally(() => { resourceTask = undefined })
@@ -38,8 +49,8 @@ export function apply(ctx: Context, input: unknown): void {
       const day = dayAt(Date.now(), config.timezone)
       try {
         const [host, tokens] = await Promise.all([resourceTask ?? resources, usage.snapshot(range)])
-        const snapshot: DashboardSnapshot = { now: Date.now(), day, usageRange: range, refreshSeconds: config.refreshSeconds,
-          resources: host, github: github.snapshot(day, selected), usage: tokens }
+        const snapshot: DashboardSnapshot = { release, now: Date.now(), day, usageRange: range, gitRange, refreshSeconds: config.refreshSeconds,
+          resources: host, github: github.snapshot(gitRange, selected), usage: tokens }
         return Response.json(snapshot, { headers: { 'cache-control': 'no-store' } })
       } catch {
         return Response.json({ error: '暂时无法读取面板数据，请稍后重试' }, { status: 503, headers: { 'cache-control': 'no-store' } })

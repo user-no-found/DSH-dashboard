@@ -60,7 +60,7 @@
   background: color-mix(in srgb, var(--fd-surface) 92%, transparent);
   padding: 9px 12px;
   border-radius: 9px;
-  var(--fd-surface)-space: nowrap;
+  white-space: nowrap;
 }
 .fd-footnote {
   color: var(--fd-muted);
@@ -131,16 +131,21 @@
   border-radius: 5px;
 }
 .fd-trends {
-  padding-top: 0;
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--fd-border);
 }
 .fd-summary-strip {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  margin: 0 -24px 22px;
-  border-bottom: 1px solid var(--fd-border);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 0 0 20px;
+  border: 1px solid var(--fd-border);
+  border-radius: 10px;
 }
 .fd-summary-strip > div {
-  padding: 20px 24px;
+  min-width: 0;
+  padding: 14px 9px;
+  overflow-wrap: anywhere;
   border-right: 1px solid var(--fd-border);
 }
 .fd-summary-strip > div:last-child {
@@ -152,7 +157,7 @@
 }
 .fd-summary-strip strong {
   display: block;
-  font-size: 22px;
+  font-size: 18px;
   letter-spacing: -.6px;
   margin: 9px 0 5px;
   font-variant-numeric: tabular-nums;

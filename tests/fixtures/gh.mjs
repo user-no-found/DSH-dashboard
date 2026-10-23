@@ -10,6 +10,8 @@ appendFileSync(join(import.meta.dirname, 'requests.jsonl'), JSON.stringify(args[
 const url = new URL(args[1], 'https://fixture.invalid/')
 const page = Number(url.searchParams.get('page') ?? 1)
 const paginate = rows => rows.slice((page - 1) * 100, page * 100)
+const repository = url.pathname.split('/').slice(2, 4).join('/')
+const commits = scenario.repoCommits?.[repository] ?? scenario.commits
 let result
 if (url.pathname === '/user') result = { login: 'owner' }
 else if (url.pathname === '/user/repos') {
@@ -19,14 +21,14 @@ else if (url.pathname === '/user/repos') {
   process.stderr.write('fixture: repository denied\n')
   process.exit(1)
 } else if (url.pathname.endsWith('/branches')) {
-  result = url.pathname.includes('/active/') ? [{ name: 'main' }, { name: 'feature/a' }] : []
+  result = url.pathname.includes('/active/') || scenario.repoCommits?.[repository] ? [{ name: 'main' }, { name: 'feature/a' }] : []
 } else if (url.pathname.endsWith('/commits')) {
   if (!url.searchParams.get('since') || !url.searchParams.get('until')) throw new Error('Day bounds are required')
-  const rows = scenario.commits.map(row => ({ sha: row.sha, parents: Array.from({ length: row.parents }, () => ({})),
+  const rows = commits.map(row => ({ sha: row.sha, parents: Array.from({ length: row.parents }, () => ({})),
     commit: { committer: { date: row.date } } }))
   result = paginate(url.searchParams.get('sha') === 'main' ? rows : rows.slice(0, 2))
 } else if (url.pathname.includes('/commits/')) {
-  const row = scenario.commits.find(row => url.pathname.endsWith(`/${row.sha}`))
+  const row = commits.find(row => url.pathname.endsWith(`/${row.sha}`))
   if (!row) throw new Error('Unknown commit')
   result = { additions: row.additions, deletions: row.deletions }
 } else throw new Error('Unknown endpoint')

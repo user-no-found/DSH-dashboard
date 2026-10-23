@@ -66,8 +66,8 @@ test('incomplete input totals do not produce a misleading cache percentage', () 
 test('Git deduplicates branch SHAs within each repository and filters on the backend', () => {
   const one = { repository: 'owner/a', sha: 'abc', time: now, additions: 100, deletions: 20 }
   const records = [one, one, { ...one, repository: 'owner/b', additions: 30 }, { ...one, sha: 'old', time: day.start - 1 }]
-  assert.equal(aggregateGit(records, day, null).additions, 130)
-  assert.equal(aggregateGit(records, day, 'owner/a').commits, 1)
+  assert.equal(aggregateGit(records, range, null).additions, 130)
+  assert.equal(aggregateGit(records, range, 'owner/a').commits, 1)
 })
 test('persistent-session collection closes read handles, reuses revisions and scopes unreported calls to today', async () => {
   let opened = 0, closed = 0

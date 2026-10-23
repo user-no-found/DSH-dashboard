@@ -1,7 +1,7 @@
 {
   "name": "@fndsh/dsh-dashboard",
-  "version": "0.2.0",
-  "description": "FnDSH 主机资源、GitHub 今日代码变更与全会话 Token 用量面板",
+  "version": "0.4.1",
+  "description": "FnDSH 主机资源、GitHub 仓库代码变更与全会话 Token 用量面板",
   "type": "module",
   "engines": {
     "node": ">=24.18.0 <25",
@@ -24,9 +24,9 @@
     "lib/",
     "cordis.patch.yml",
     "locale/",
-    "icon.svg"
+    "icon.webp"
   ],
-  "icon": "./icon.svg",
+  "icon": "./icon.webp",
   "repository": {
     "type": "git",
     "url": "https://github.com/user-no-found/DSH-dashboard.git"

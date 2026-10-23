@@ -2,13 +2,14 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { ComponentType } from 'react'
 import { Dashboard } from './dashboard.js'
-import { Icon } from './icons.js'
+import { SidebarDashboardIcon } from './icon.js'
 import shell from './shell.css'
 import cards from './cards.css'
 import charts from './charts.css'
 import responsive from './responsive.css'
 import theme from './theme.css'
 import range from './range.css'
+import details from './details.css'
 
 /** Documented subset of the injected Slots service consumed by this plugin. */
 interface DashboardClient extends Context {
@@ -23,11 +24,11 @@ const panel = 'fndsh-dashboard'
 export function apply(ctx: DashboardClient): void {
   ctx.effect(() => {
     const style = document.createElement('style')
-    style.textContent = [shell, cards, charts, responsive, theme, range].join('\n')
+    style.textContent = [shell, cards, charts, responsive, theme, range, details].join('\n')
     document.head.append(style)
     return () => style.remove()
   })
   ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: panel }, Dashboard))
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: panel, order: -10,
-    label: () => '资源与用量' }, () => <Icon name="activity" />))
+    label: () => '资源与用量' }, SidebarDashboardIcon))
 }

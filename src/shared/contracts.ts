@@ -20,11 +20,17 @@ export interface ResourceSnapshot extends Health {
   disks: (DiskUsage & { mount: string; source: string })[]
 }
 export interface Commit { repository: string; sha: string; time: number; additions: number; deletions: number }
+export interface RepositoryUsage {
+  repository: string; status: DataStatus
+  lastCommitAt: number | null
+  additions: number | null; deletions: number | null; net: number | null; commits: number | null
+}
 export interface GitSnapshot extends Health {
   account: string | null; repositoryCount: number; scannedCount: number
   repositories: string[]; selected: string | null
   additions: number | null; deletions: number | null; net: number | null; commits: number | null
   hours: { additions: number; deletions: number; commits: number }[]
+  repositoryStats: RepositoryUsage[]
 }
 export interface UsageRecord {
   session: string; key: string; time: number; provider: string; model: string
@@ -34,14 +40,23 @@ export interface UsageRecord {
 export interface ModelUsage {
   provider: string; model: string; calls: number; input: number; output: number
   total: number; cost: number | null; values: number[]
+  costMax: number | null; pricedCalls: number; costPartial: boolean
+  credits: number | null; creditsMax: number | null; pricing: PricingReference | null
+}
+export interface Rates { input: number; output: number; cacheRead: number; cacheWrite: number | null }
+export interface PricingReference {
+  kind: 'official' | 'configured'; label: string; source: string | null; checkedAt: string | null
+  rates: Rates; notes: string[]; credits: Omit<Rates, 'cacheWrite'> | null; creditsSource: string | null
 }
 export interface UsageSnapshot extends Health {
   sessions: number; failedSessions: number; unreportedCalls: number
   calls: number; input: number; output: number; total: number; exact: boolean
   cacheHitPercent: number | null; cost: number | null; currency: string
+  costMax: number | null; pricedCalls: number; costPartial: boolean
   rpm: number; tpm: number; models: ModelUsage[]
 }
 export interface DashboardSnapshot {
-  now: number; day: Day; usageRange: UsageRange; refreshSeconds: number
+  release: { version: string; protocol: number; build: string }
+  now: number; day: Day; usageRange: UsageRange; gitRange: UsageRange; refreshSeconds: number
   resources: ResourceSnapshot | null; github: GitSnapshot; usage: UsageSnapshot
 }

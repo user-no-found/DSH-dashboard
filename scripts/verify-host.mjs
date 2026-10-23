@@ -3,15 +3,23 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
+import { homedir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
 import { seedUsage } from '../tests/fixtures/persisted-usage.mjs'
+import { seedGit } from '../tests/fixtures/git-profile.mjs'
+import { verifyGitPanel, verifyPricing } from './verify-panels.mjs'
+import { replaceIsolatedClient, verifyUpgrade } from './verify-upgrade.mjs'
+import { release } from '../lib/shared/release.js'
+import { verifyArtwork } from './verify-artwork.mjs'
+import { verifyLayout } from './verify-layout.mjs'
 
 const { values } = parseArgs({ options: {
   fndsh: { type: 'string' }, playwright: { type: 'string' }, chromium: { type: 'string' },
   'wait-github': { type: 'boolean', default: false },
-  pnpm: { type: 'string' },
+  pnpm: { type: 'string' }, archive: { type: 'string' },
+  'upgrade-from': { type: 'string' },
 } })
 if (!values.fndsh || !values.playwright || !values.chromium) throw new Error('需要 --fndsh、--playwright 和 --chromium 的本机路径')
 const root = resolve(import.meta.dirname, '..')
@@ -21,7 +29,10 @@ const importHost = name => import(pathToFileURL(requireHost.resolve(name)).href)
 const artifacts = join(root, 'output', 'verification')
 mkdirSync(join(root, '.cache'), { recursive: true })
 mkdirSync(artifacts, { recursive: true })
-const temporary = mkdtempSync(join(root, '.cache', 'host-'))
+const verifierCache = join(homedir(), '.cache')
+mkdirSync(verifierCache, { recursive: true })
+// Keep profiles outside this package's scope: its self-reference otherwise shadows the archive.
+const temporary = mkdtempSync(join(verifierCache, 'fndsh-dashboard-host-'))
 process.env.DSH_HOME = join(temporary, 'home')
 process.env.DSH_AGENTS_HOME = join(temporary, 'agents')
 process.env.DSH_TELEMETRY_DISABLED = '1'
@@ -31,6 +42,7 @@ const { runProfile } = await import(pathToFileURL(join(dirname(anchor), 'lib/pro
 const appBoot = await importHost('@deepseek-ai/dsh-app-boot')
 const { runPluginCommand } = await importHost('@deepseek-ai/dsh-plugin-manager/operations')
 const { createLaunchEnvironmentSnapshot } = await importHost('@deepseek-ai/dsh-launch-environment')
+const gitFixture = seedGit(temporary, Intl.DateTimeFormat().resolvedOptions().timeZone)
 const profile = 'dashboard-browser-verification'
 const directory = appBoot.resolveProfileDir(profile)
 appBoot.initProfile(directory, ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'])
@@ -51,22 +63,31 @@ async function selectTheme(page, dark) {
 }
 let shutdown, browser, page
 try {
-  const archive = join(root, 'output', `fndsh-dsh-dashboard-${manifest.version}.tgz`)
-  const result = await runPluginCommand({ profile, dir: directory, installAnchor: anchor, cwd: root }, values.pnpm ? ['install'] : ['add', archive],
+  const archive = resolve(values.archive ?? join(root, 'output', `fndsh-dsh-dashboard-${manifest.version}.tgz`))
+  const initialArchive = values['upgrade-from'] ? resolve(values['upgrade-from']) : archive
+  const result = await runPluginCommand({ profile, dir: directory, installAnchor: anchor, cwd: directory }, ['add', initialArchive],
     { ...packageManager, execution: 'cli', outputBytes: 16384 })
   assert.equal(result.exitCode, 0, result.output)
   writeFileSync(join(directory, 'cordis.patch.yml'), JSON.stringify([
     { id: 'web-runtime', config: { openBrowser: false, printUrl: false, surfaceContext: true } },
     ...values.pnpm ? [{ id: 'plugin-manager', config: { pnpmCommand: resolve(values.pnpm) } }] : [],
+    { id: 'fndsh-dashboard', config: { github: { command: gitFixture.command } } },
   ]) + '\n')
+  process.chdir(directory)
   const app = await runProfile({ environment: createLaunchEnvironmentSnapshot([{ source: 'process', values: process.env }]),
     profile, patchFiles: [], args: ['--port', '0', '--no-open'], ...values.pnpm ? {} : { packageManager } })
   shutdown = app.shutdown
   console.log('FnDSH profile started')
   if (values.pnpm) {
-    const installed = await app.ctx.pluginManager.installBundle(archive, { enabled: true })
+    assert.equal((await app.ctx.pluginManager.removeBundle(manifest.name)).application, 'applied')
+    const installed = await app.ctx.pluginManager.installBundle(initialArchive, { enabled: true })
     assert.equal(installed.application, 'applied', JSON.stringify(installed))
     console.log('PluginManager.installBundle passed with a restricted service PATH and configured pnpmCommand')
+  }
+  if (values['upgrade-from']) {
+    const entry = [...app.ctx.loader.entries()].find(entry => entry.options.id === 'fndsh-dashboard')
+    assert.equal(entry?.moduleNamespace?.apply?.toString().includes('client_build'), false, 'must load archived old Host')
+    replaceIsolatedClient(directory, root)
   }
   const origin = `http://127.0.0.1:${app.ctx.webServer.port}`
   const forbidden = await fetch(`${origin}/api/fndsh-dashboard/snapshot`)
@@ -83,16 +104,33 @@ try {
   await welcome.getByRole('button', { name: '继续', exact: true }).click({ timeout: 30000 })
   await welcome.waitFor({ state: 'hidden' })
   const signIn = page.getByRole('dialog').filter({ hasText: '你的项目和文件保存在本地' })
-  await signIn.getByRole('button', { name: '关闭', exact: true }).click({ timeout: 15000 })
-  await signIn.waitFor({ state: 'hidden' })
+  await signIn.waitFor({ state: 'visible', timeout: 4000 }).catch(() => undefined)
+  if (await signIn.isVisible()) {
+    await signIn.getByRole('button', { name: '关闭', exact: true }).click()
+    await signIn.waitFor({ state: 'hidden' })
+  }
   await page.getByRole('button', { name: '资源与用量', exact: true }).click({ timeout: 60000 })
+  if (values['upgrade-from']) await verifyUpgrade({ page, app, archive, packageName: manifest.name, artifacts })
   await page.waitForFunction(() => {
     const value = document.querySelector('.fd-resource-top>strong')
     return value && value.textContent !== '—'
   }, undefined, { timeout: 30000 })
   const response = await page.evaluate(async () => (await fetch('api/fndsh-dashboard/snapshot')).json())
+  assert.equal(response.release.build, release.build)
+  const conflict = await page.evaluate(async () => {
+    const response = await fetch('api/fndsh-dashboard/snapshot?client_build=old-process-build')
+    return { status: response.status, body: await response.json() }
+  })
+  assert.equal(conflict.status, 409); assert.equal(conflict.body.code, 'DASHBOARD_BUILD_MISMATCH')
   assert.ok(response.resources.cpu.cores > 0)
   assert.ok(response.resources.memory.total > 0)
+  const { readNvidiaMetrics } = await import('../lib/host/gpu.js')
+  const { resolveConfig } = await import('../lib/config.js')
+  const driver = await readNvidiaMetrics(resolveConfig({}).gpu)
+  if (driver.some(gpu => gpu.percent !== null && gpu.memoryUsed !== null)) {
+    assert.ok(response.resources.gpu.some(gpu => gpu.percent !== null && gpu.memoryUsed !== null), 'available NVIDIA measurements must survive the Host adapter')
+    console.log('Real GPU sample', JSON.stringify(response.resources.gpu[0]))
+  }
   assert.ok(response.resources.storage.total >= Math.max(...response.resources.disks.map(disk => disk.total)))
   assert.equal(response.resources.storage.total, response.resources.disks.reduce((total, disk) => total + disk.total, 0))
   assert.equal(await page.getByRole('combobox', { name: '选择磁盘' }).inputValue(), 'all')
@@ -100,33 +138,31 @@ try {
   await page.getByRole('combobox', { name: '选择磁盘' }).selectOption(firstDisk.mount)
   await page.getByRole('combobox', { name: '选择磁盘' }).selectOption('all')
   assert.equal(response.usage.total, 0, '隔离 profile 没有收费模型调用')
+  await page.locator('.fd-eyebrow').first().evaluate(element => { element.textContent = '隔离验证 · GitHub 为测试数据，主机指标为实测' })
   const invalid = await page.evaluate(async () => (await fetch('api/fndsh-dashboard/snapshot?repository=invalid')).status)
   assert.equal(invalid, 400, '仓库参数应由后端验证')
-  for (const query of ['days=0', 'days=367', 'from=2026-02-30&to=2026-03-01', 'from=2026-10-03&to=2026-10-01']) {
+  for (const query of ['days=0', 'days=367', 'from=2026-02-30&to=2026-03-01', 'from=2026-10-03&to=2026-10-01', 'git_days=0', 'git_days=367', 'git_from=2026-02-30&git_to=2026-03-01', 'git_days=7&git_from=2026-10-01&git_to=2026-10-02']) {
     assert.equal(await page.evaluate(async query => (await fetch(`api/fndsh-dashboard/snapshot?${query}`)).status, query), 400)
   }
   console.log(JSON.stringify({ cpu: response.resources.cpu.cores, memory: response.resources.memory.total,
     usageStatus: response.usage.status }))
   if (values['wait-github']) {
-    console.log('Waiting for the authenticated GitHub account scan')
-    let git = response.github
-    const deadline = Date.now() + 180000
-    while (git.status === 'loading' && Date.now() < deadline) {
-      await delay(1000)
-      git = await page.evaluate(async () => (await (await fetch('api/fndsh-dashboard/snapshot')).json()).github)
-    }
-    assert.notEqual(git.status, 'loading', 'GitHub scan timed out')
-    console.log(JSON.stringify({ gitStatus: git.status, repositories: git.repositoryCount, scanned: git.scannedCount,
-      commits: git.commits, additions: git.additions, deletions: git.deletions, message: git.message }))
-    if (git.repositories.length) {
-      const select = page.getByRole('combobox', { name: '选择仓库' })
-      await page.waitForFunction(() => document.querySelector('select[aria-label="选择仓库"]')?.options.length > 1)
-      await Promise.all([page.waitForResponse(result => new URL(result.url()).searchParams.get('repository') === git.repositories[0]),
-        select.selectOption(git.repositories[0])])
-      await Promise.all([page.waitForResponse(result => new URL(result.url()).pathname.endsWith('/fndsh-dashboard/snapshot') && !new URL(result.url()).searchParams.has('repository')),
-        select.selectOption('')])
-    }
+    const { GitCollector } = await import('../lib/host/github.js')
+    const { resolveConfig } = await import('../lib/config.js')
+    const collector = new GitCollector(resolveConfig({}).github)
+    try {
+      console.log('Waiting for a read-only live GitHub collector scan, independently of browser fixtures')
+      let git = collector.snapshot(response.gitRange, null)
+      const deadline = Date.now() + 180000
+      while (git.status === 'loading' && Date.now() < deadline) { await delay(1000); git = collector.snapshot(response.gitRange, null) }
+      assert.ok(['ready', 'partial'].includes(git.status), git.message ?? 'GitHub scan timed out')
+      assert.equal(git.repositoryStats.length, git.repositoryCount)
+      console.log(JSON.stringify({ liveGitStatus: git.status, repositories: git.repositoryCount, scanned: git.scannedCount,
+        commits: git.commits, additions: git.additions, deletions: git.deletions }))
+    } finally { await collector.close() }
   }
+  await verifyGitPanel(page, gitFixture)
+  await verifyLayout(page)
   await Promise.all([page.waitForResponse(result => new URL(result.url()).pathname.endsWith('/fndsh-dashboard/snapshot')),
     page.getByRole('button', { name: '刷新面板', exact: true }).click()])
   await page.getByRole('button', { name: '柱状图', exact: true }).click()
@@ -162,26 +198,35 @@ try {
   assert.equal(populated.usage.status, 'ready')
   for (const key of ['total', 'calls', 'sessions']) assert.equal(populated.usage[key], expected[key], key)
   assert.equal(populated.usage.models.length, expected.models)
-  assert.equal(populated.usage.cost, null, '没有配置模型价格时不能产生虚构费用')
+  assert.ok(populated.usage.cost > 0, '已知模型应自动使用官方价格')
   await page.getByRole('button', { name: '资源与用量', exact: true }).click()
   await page.waitForFunction(() => document.querySelectorAll('.fd-model').length === 2)
   assert.equal(await page.locator('.fd-legend button').count(), 2)
+  await verifyPricing(page, populated.usage)
+  assert.ok(await page.locator('.fndsh-dashboard').evaluate(element => element.scrollWidth <= element.clientWidth + 1), '手机端展开价格详情后溢出')
+  await page.locator('.fd-eyebrow').first().evaluate(element => { element.textContent = '隔离验证数据 · 不代表实际用量' })
+  await page.screenshot({ path: join(artifacts, 'dashboard-pricing-mobile.png'), fullPage: true })
+  await page.setViewportSize({ width: 1600, height: 1600 })
+  await page.screenshot({ path: join(artifacts, 'dashboard-pricing.png'), fullPage: true })
+  await page.setViewportSize({ width: 430, height: 2200 })
+  const tokenPanel = page.getByRole('region', { name: 'Token 使用量', exact: true })
   await page.locator('.fd-legend button').first().click()
   assert.equal(await page.locator('.fd-legend button').first().getAttribute('aria-pressed'), 'false')
   for (const [days, total] of [[7, expected.weekTotal], [15, expected.weekTotal], [30, expected.monthTotal], [1, expected.total]]) {
     const result = await Promise.all([page.waitForResponse(result => new URL(result.url()).searchParams.get('days') === String(days)),
-      page.getByRole('button', { name: `${days} 天`, exact: true }).click()])
+      tokenPanel.getByRole('button', { name: `${days} 天`, exact: true }).click()])
     const snapshot = await result[0].json()
     assert.equal(snapshot.usage.total, total)
     assert.equal(snapshot.usageRange.days, days)
+    assert.equal(snapshot.gitRange.days, 1, 'Token 日期不应改变 GitHub 日期')
     assert.equal(snapshot.usageRange.granularity, days === 1 ? 'hour' : 'day')
     assert.equal(snapshot.usage.models[0].values.length, snapshot.usageRange.buckets.length)
   }
-  await page.getByRole('button', { name: '自定义', exact: true }).click()
-  await page.locator('input[aria-label="开始日期"]').fill(expected.olderDate)
-  await page.locator('input[aria-label="结束日期"]').fill(expected.recentDate)
+  await tokenPanel.getByRole('button', { name: '自定义', exact: true }).click()
+  await tokenPanel.getByLabel('开始日期', { exact: true }).fill(expected.olderDate)
+  await tokenPanel.getByLabel('结束日期', { exact: true }).fill(expected.recentDate)
   const [custom] = await Promise.all([page.waitForResponse(result => new URL(result.url()).searchParams.get('from') === expected.olderDate),
-    page.getByRole('button', { name: '应用日期', exact: true }).click()])
+    tokenPanel.getByRole('button', { name: '应用日期', exact: true }).click()])
   const selected = await custom.json()
   assert.equal(selected.usage.total, 1260)
   assert.equal(selected.usageRange.days, 19)
@@ -191,8 +236,9 @@ try {
   await page.locator('.fd-eyebrow').first().evaluate(element => { element.textContent = '隔离验证数据 · 不代表实际用量' })
   await page.setViewportSize({ width: 1600, height: 1600 })
   await page.screenshot({ path: join(artifacts, 'dashboard-range-test.png'), fullPage: true })
+  await verifyArtwork(page, root, artifacts)
   assert.deepEqual(errors, [], '浏览器出现运行时错误')
-  console.log('Host integration passed: service installation, local storage totals, native dark theme, preset/custom dates, historical usage, authenticated API, responsive charts and lifecycle')
+  console.log('Host integration passed: service installation, local storage totals, native dark theme, independent Git/Token dates, repository breakdown, official reference pricing, historical usage, authenticated API, responsive charts and lifecycle')
 } catch (error) {
   if (page && !page.isClosed()) {
     await page.screenshot({ path: join(artifacts, 'failure.png'), fullPage: true })
@@ -202,5 +248,6 @@ try {
 } finally {
   if (browser) await browser.close()
   if (shutdown) await shutdown.shutdown(0)
+  process.chdir(root)
   rmSync(temporary, { recursive: true, force: true })
 }

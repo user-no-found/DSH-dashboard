@@ -7,10 +7,14 @@
         resourceCacheSeconds: 2
         usageCacheSeconds: 15
         maxUsageDays: 366
+        gpu:
+          nvidiaCommand: nvidia-smi
+          timeoutSeconds: 3
         github:
           enabled: true
           command: gh
           cacheSeconds: 300
           timeoutSeconds: 30
           concurrency: 4
+          maxDays: 366
         prices: []

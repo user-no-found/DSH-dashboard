@@ -1,0 +1,32 @@
+.fd-selection { margin: 0 0 12px !important; color: var(--fd-muted); font-size: 11px; overflow-wrap: anywhere; }
+.fd-dashboard-icon { display: block; flex-shrink: 0; object-fit: contain; border-radius: 6px; }
+.fd-selection button { color: var(--dsw-alias-link); margin-left: 10px; font-size: 10px; }
+.fd-repositories-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 18px 0 10px; }
+.fd-repositories-heading h3 { font-size: 11px; }
+.fd-repositories-heading > span { color: var(--fd-muted); font-size: 10px; }
+.fd-repository-table { overflow: auto; height: 260px; flex-shrink: 0; overscroll-behavior: contain; border: 1px solid var(--fd-border); border-radius: 9px; scrollbar-gutter: stable; }
+.fd-repository-table:focus-visible { outline: 2px solid var(--fd-green); outline-offset: 3px; }
+.fd-repository-table table { width: 100%; border-collapse: collapse; font-size: 10px; font-variant-numeric: tabular-nums; }
+.fd-repository-table th, .fd-repository-table td { padding: 9px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--fd-border); }
+.fd-repository-table th { position: sticky; top: 0; background: var(--fd-surface-muted); color: var(--fd-muted); z-index: 1; }
+.fd-repository-table th:first-child, .fd-repository-table td:first-child { text-align: left; }
+.fd-repository-table button { text-align: left; max-width: 230px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; color: var(--dsw-alias-link); background: transparent; padding: 2px 0; border: 0; }
+.fd-repository-table tr[aria-selected="true"] { background: color-mix(in srgb, var(--dsw-alias-link) 9%, var(--fd-surface)); }
+.fd-repository-table td small { display: block; color: var(--fd-weak); margin-top: 4px; }
+.fd-added { color: var(--fd-green); }
+.fd-deleted { color: var(--fd-rose); }
+.fd-pricing { font-size: 10px; line-height: 1.7; margin-top: 7px; overflow-wrap: anywhere; }
+.fd-pricing summary { cursor: pointer; color: var(--fd-green); }
+.fd-pricing summary span { color: var(--fd-muted); display: inline; }
+.fd-pricing[open] { padding: 10px; background: var(--fd-surface); border: 1px solid var(--fd-border); border-radius: 8px; }
+.fd-pricing p { margin-top: 7px !important; color: var(--fd-muted); }
+.fd-pricing a { color: var(--dsw-alias-link); margin-right: 12px; }
+.fd-pricing dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+.fd-pricing dt { color: var(--fd-weak); }
+.fd-pricing dd { margin: 0; font-variant-numeric: tabular-nums; }
+.fd-token-metrics strong.fd-cost { white-space: normal; overflow-wrap: anywhere; font-size: 16px; line-height: 1.35; }
+@media (max-width: 560px) {
+  .fd-repository-table button { max-width: 128px; }
+  .fd-pricing dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fd-token-metrics strong.fd-cost { font-size: 13px; }
+}

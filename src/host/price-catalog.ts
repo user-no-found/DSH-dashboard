@@ -1,0 +1,71 @@
+/** Current official reference rates; profile prices override by exact provider/model. */
+import type { Rates, PricingReference } from '../shared/contracts.js'
+
+export interface PriceSpec {
+  reference: PricingReference; upper: Rates
+  long?: { threshold: number; input: number; output: number }
+}
+const checkedAt = '2026-10-23'
+const openai = 'https://developers.openai.com/api/docs/models/'
+const claude = 'https://platform.claude.com/docs/en/about-claude/pricing'
+const gemini = 'https://ai.google.dev/gemini-api/docs/pricing'
+const deepseek = 'https://api-docs.deepseek.com/quick_start/pricing/'
+const creditsSource = 'https://learn.chatgpt.com/docs/pricing'
+const entries = new Map<string, PriceSpec>()
+
+function add(models: string[], label: string, source: string, rates: Rates, options: {
+  writeMax?: number; upper?: Rates; notes?: string[]; long?: PriceSpec['long']; credits?: [number, number, number]
+} = {}): void {
+  const credits = options.credits ? { input: options.credits[0], cacheRead: options.credits[1], output: options.credits[2] } : null
+  const spec: PriceSpec = { reference: { kind: 'official', label, source, checkedAt, rates,
+    notes: options.notes ?? [], credits, creditsSource: credits ? creditsSource : null },
+    upper: options.upper ?? { ...rates, cacheWrite: options.writeMax ?? rates.cacheWrite },
+    ...options.long ? { long: options.long } : {} }
+  for (const model of models) entries.set(model, spec)
+}
+const long = { threshold: 272000, input: 2, output: 1.5 }
+for (const [model, input, output, read, write, credits] of [
+  ['gpt-6-astra', 10, 50, 1, 12.5, [250, 25, 1250]],
+  ['gpt-6.1-sol', 2, 10, .1, 2.5, [50, 2.5, 250]],
+  ['gpt-6-sol', 2, 10, .2, 2.5, [50, 5, 250]],
+  ['gpt-6-luna', .1, .5, .01, .125, [2.5, .25, 12.5]],
+  ['gpt-5.6-sol', 4, 20, .4, 5, [100, 10, 500]],
+  ['gpt-5.6-terra', 2, 12, .2, 2.5, [50, 5, 300]],
+  ['gpt-5.6-luna', .2, 1.2, .02, .25, [5, .5, 30]],
+] as const) add([model], 'OpenAI Standard API', `${openai}${model}`, { input, output, cacheRead: read, cacheWrite: write },
+  { long, writeMax: write * 2, credits: [...credits], notes: ['按 Standard 参考价；超过 272K 输入按每次请求应用长上下文倍率。',
+    '缓存写入时长未记录时以 30 分钟至 12 小时价格显示区间；不含速度档位、区域、工具与折扣。'] })
+add(['gpt-5.6'], 'OpenAI Standard API', `${openai}gpt-5.6-sol`, { input: 4, output: 20, cacheRead: .4, cacheWrite: 5 },
+  { long, writeMax: 10, credits: [100, 10, 500], notes: ['gpt-5.6 为 gpt-5.6-sol 官方别名；当前参考价包含促销，不代表历史账单。'] })
+for (const model of ['gpt-5.3-codex', 'gpt-5.2-codex']) add([model], 'OpenAI Standard API', `${openai}${model}`,
+  { input: 1.75, output: 14, cacheRead: .175, cacheWrite: null },
+  { notes: ['按官方页面列示的输入、缓存读取、输出价格估算；存在独立缓存写入记录时无法完整估算。'] })
+
+for (const [models, input, output, read] of [
+  [['claude-fable-5-1', 'claude-mythos-5-1'], 10, 50, .25],
+  [['claude-opus-5-5'], 4, 20, .2],
+  [['claude-sonnet-5-5'], 2, 10, .1],
+  [['claude-opus-5', 'claude-opus-4-8', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-opus-4-5'], 5, 25, .5],
+  [['claude-sonnet-5'], 2, 10, .2],
+  [['claude-sonnet-4-6', 'claude-sonnet-4-5', 'claude-sonnet-4'], 3, 15, .3],
+  [['claude-haiku-4-5'], 1, 5, .1],
+] as const) add([...models], 'Claude Standard API', claude, { input, output, cacheRead: read, cacheWrite: input * 1.25 },
+  { writeMax: input * 2, notes: ['文本标准价；缓存写入未记录有效期，显示 5 分钟至 1 小时的价格区间。', '不含 Batch、区域、工具或合作云平台差价。'] })
+add(['claude-haiku-5-5'], 'Claude Standard API', claude, { input: .1, output: .5, cacheRead: .01, cacheWrite: .125 },
+  { long: { threshold: 100000, input: 5, output: 5 }, writeMax: .2, notes: ['超过 100K 输入按每次请求应用 5 倍长上下文价格；缓存写入按 5 分钟至 1 小时区间。'] })
+
+add(['gemini-2.5-pro'], 'Gemini Standard 文本 API', gemini, { input: 1.25, output: 10, cacheRead: .125, cacheWrite: null },
+  { long: { threshold: 200000, input: 2, output: 1.5 }, notes: ['付费层文本价；超过 200K 输入按每次请求应用长上下文倍率。', '不含按小时缓存存储、音频、图像生成、搜索和免费额度。'] })
+add(['gemini-2.5-flash'], 'Gemini Standard 文本 API', gemini, { input: .3, output: 2.5, cacheRead: .03, cacheWrite: null },
+  { notes: ['付费层文本价；不含音频差价、按小时缓存存储、图像生成、搜索和免费额度。'] })
+for (const [models, input, output, read] of [
+  [['deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp'], .15, .6, .003],
+  [['deepseek-v4-pro'], .66, 1.98, .022],
+] as const) add([...models], 'DeepSeek API 峰谷价', deepseek, { input, output, cacheRead: read, cacheWrite: input },
+  { upper: { input: input * 2, output: output * 2, cacheRead: read * 2, cacheWrite: input * 2 },
+    notes: ['显示官方谷价至峰价区间；峰谷受 UTC 时段、中国节假日影响。缓存写入按未命中输入计。'] })
+
+/** Only exact catalog IDs and dated snapshots of known IDs match; unknown models remain unknown. */
+export function officialPrice(model: string): PriceSpec | undefined {
+  return entries.get(model) ?? entries.get(model.replace(/-(?:\d{4}-\d{2}-\d{2}|\d{8})$/, ''))
+}
