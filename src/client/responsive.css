@@ -1,0 +1,230 @@
+@media (min-width: 1600px) {
+  .fndsh-dashboard {
+    padding: 36px 44px;
+  }
+  .fd-resource {
+    padding: 24px;
+  }
+  .fd-panel {
+    padding: 25px 28px 20px;
+  }
+  .fd-summary-strip {
+    margin-left: -28px;
+    margin-right: -28px;
+  }
+  .fd-resource-top > strong {
+    font-size: 27px;
+  }
+  .fd-two-panels {
+    gap: 24px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fd-meter > span {
+    transition: none;
+  }
+  .fd-spin {
+    animation: none;
+  }
+}
+@media (max-width: 1100px) {
+  .fndsh-dashboard {
+    padding: 24px 20px;
+  }
+  .fd-resource-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fd-resource-heading > span {
+    max-width: 220px;
+  }
+  .fd-two-panels {
+    grid-template-columns: 1fr;
+  }
+  .fd-breakdown {
+    min-height: 155px;
+  }
+  .fd-chart {
+    min-height: 150px;
+  }
+  .fd-summary-strip > div {
+    padding: 17px 15px;
+  }
+  .fd-panel {
+    padding: 20px;
+  }
+  .fd-summary-strip {
+    margin-left: -20px;
+    margin-right: -20px;
+  }
+}
+@media (max-width: 560px) {
+  .fndsh-dashboard {
+    padding: 18px 12px;
+    font-size: 12px;
+  }
+  .fd-header {
+    align-items: flex-start;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+  }
+  .fd-header h1 {
+    font-size: 22px;
+    gap: 8px;
+  }
+  .fd-header p {
+    font-size: 10px;
+    max-width: 200px;
+    line-height: 1.6;
+  }
+  .fd-header-actions {
+    gap: 8px;
+    flex-direction: column;
+    align-items: flex-end;
+  }
+  .fd-day {
+    font-size: 10px;
+  }
+  .fd-day b {
+    display: none;
+  }
+  .fd-refresh {
+    padding: 7px 9px;
+    font-size: 10px;
+  }
+  .fd-live {
+    font-size: 8px;
+    padding: 4px 6px;
+  }
+  .fd-eyebrow {
+    font-size: 8px;
+  }
+  .fd-resource-grid {
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .fd-resource {
+    padding: 13px 12px;
+    border-radius: 13px;
+  }
+  .fd-resource-top {
+    display: grid;
+    grid-template-columns: 29px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .fd-resource-top > .fd-icon {
+    width: 29px;
+    height: 29px;
+    border-radius: 9px;
+  }
+  .fd-resource h3 {
+    font-size: 11px;
+  }
+  .fd-resource-heading > span {
+    font-size: 9px;
+    max-width: 100px;
+  }
+  .fd-resource-top > strong {
+    grid-column: 1 / -1;
+    font-size: 24px;
+    margin: 4px 0 0;
+  }
+  .fd-meter {
+    margin: 13px 0 10px;
+  }
+  .fd-resource-bottom {
+    flex-direction: column;
+    gap: 4px;
+    font-size: 9px;
+  }
+  .fd-resource-bottom > span {
+    max-width: 100%;
+  }
+  .fd-panel {
+    padding: 16px 14px;
+    border-radius: 14px;
+  }
+  .fd-panel h2 {
+    font-size: 12px;
+  }
+  .fd-panel-head {
+    gap: 8px;
+  }
+  .fd-panel-head .fd-icon {
+    width: 32px;
+    height: 32px;
+  }
+  .fd-panel-head p {
+    font-size: 9px;
+  }
+  .fd-badge {
+    padding: 4px;
+    font-size: 8px;
+  }
+  .fd-metrics {
+    gap: 6px;
+  }
+  .fd-metrics > div {
+    padding: 10px 8px;
+    border-radius: 9px;
+  }
+  .fd-metrics strong {
+    font-size: 19px;
+  }
+  .fd-metrics > div > span {
+    font-size: 9px;
+  }
+  .fd-token-metrics strong.fd-cost {
+    font-size: 13px;
+  }
+  .fd-metrics > div > small {
+    font-size: 8px;
+  }
+  .fd-filters select {
+    max-width: 170px;
+    font-size: 10px;
+  }
+  .fd-filters {
+    flex-wrap: wrap;
+  }
+  .fd-filters > span {
+    font-size: 9px;
+  }
+  .fd-summary-strip {
+    grid-template-columns: repeat(3, 1fr);
+    margin-left: -14px;
+    margin-right: -14px;
+    row-gap: 0;
+  }
+  .fd-summary-strip > div {
+    padding: 14px 12px;
+  }
+  .fd-summary-strip strong {
+    font-size: 18px;
+  }
+  .fd-summary-strip small {
+    font-size: 8px;
+  }
+  .fd-chart-empty {
+    font-size: 9px;
+    max-width: 95%;
+    white-space: normal;
+    text-align: center;
+  }
+  .fd-section-title h3 {
+    font-size: 12px;
+  }
+  .fd-segment button {
+    font-size: 9px;
+    padding: 5px 7px;
+  }
+  .fd-footer {
+    flex-direction: column;
+    gap: 6px;
+  }
+  .fd-usage-chart {
+    min-height: 110px;
+  }
+  .fd-legend {
+    gap: 10px;
+  }
+}

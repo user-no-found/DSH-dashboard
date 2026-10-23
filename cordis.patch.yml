@@ -1,0 +1,16 @@
+- insert:
+    - id: fndsh-dashboard
+      name: '@fndsh/dsh-dashboard'
+      config:
+        timezone: system
+        refreshSeconds: 3
+        resourceCacheSeconds: 2
+        usageCacheSeconds: 15
+        maxUsageDays: 366
+        github:
+          enabled: true
+          command: gh
+          cacheSeconds: 300
+          timeoutSeconds: 30
+          concurrency: 4
+        prices: []

@@ -1,0 +1,5 @@
+packages:
+  - .
+strictPeerDependencies: true
+allowBuilds:
+  esbuild: true

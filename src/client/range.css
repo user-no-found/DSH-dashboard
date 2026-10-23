@@ -1,0 +1,37 @@
+.fd-range-control { margin: 16px 0; }
+.fd-range-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.fd-range-presets button, .fd-date-form button {
+  border: 1px solid var(--fd-border);
+  background: var(--fd-surface-muted);
+  color: var(--fd-muted);
+  border-radius: 7px;
+  padding: 7px 11px;
+  font-size: 11px;
+}
+.fd-range-presets button[aria-pressed="true"], .fd-date-form button {
+  color: var(--fd-text);
+  border-color: var(--dsw-alias-link);
+  background: color-mix(in srgb, var(--dsw-alias-link) 10%, var(--fd-surface));
+}
+.fd-date-form { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.fd-date-form label { display: flex; flex-direction: column; gap: 6px; font-size: 10px; color: var(--fd-muted); min-width: 0; }
+.fd-date-form input {
+  color: var(--fd-text);
+  background: var(--fd-surface-muted);
+  border: 1px solid var(--fd-border);
+  border-radius: 7px;
+  font: inherit;
+  padding: 7px;
+  max-width: 100%;
+  min-width: 0;
+}
+.fd-date-form > span { align-self: center; color: var(--fd-weak); padding-top: 18px; }
+.fd-range-caption { color: var(--fd-weak); font-size: 10px; margin-top: 10px !important; line-height: 1.7; }
+.fd-range-error { color: var(--fd-rose); font-size: 11px; margin-top: 8px !important; }
+.fndsh-dashboard input:focus-visible { outline: 2px solid var(--dsw-alias-link); outline-offset: 2px; }
+@media (max-width: 560px) {
+  .fd-range-presets { gap: 5px; }
+  .fd-range-presets button { font-size: 10px; padding: 7px 9px; }
+  .fd-date-form label { max-width: 43%; }
+  .fd-date-form input { width: 100%; }
+}

@@ -1,0 +1,122 @@
+.fndsh-dashboard {
+  box-sizing: border-box;
+  color: var(--fd-text);
+  background: var(--fd-canvas);
+  min-height: 100%;
+  min-width: 0;
+  width: 100%;
+  padding: 30px 32px 18px;
+  font-family: var(--dsw-font-family);
+  font-size: 13px;
+  overflow: auto;
+}
+.fndsh-dashboard * {
+  box-sizing: border-box;
+}
+.fndsh-dashboard button,
+.fndsh-dashboard select {
+  font: inherit;
+}
+.fndsh-dashboard button {
+  cursor: pointer;
+}
+.fndsh-dashboard button:focus-visible,
+.fndsh-dashboard select:focus-visible {
+  outline: 2px solid var(--fd-green);
+  outline-offset: 3px;
+}
+.fndsh-dashboard h1,
+.fndsh-dashboard h2,
+.fndsh-dashboard h3,
+.fndsh-dashboard p {
+  margin: 0;
+}
+.fd-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 25px;
+}
+.fd-eyebrow {
+  font-size: 10px;
+  letter-spacing: 1.6px;
+  font-weight: 700;
+  color: var(--fd-muted);
+}
+.fd-header h1 {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -.6px;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  margin: 7px 0;
+}
+.fd-header p {
+  color: var(--fd-muted);
+  font-size: 12px;
+}
+.fd-live {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  font-size: 10px;
+  color: var(--fd-green);
+  letter-spacing: 0;
+  background: color-mix(in srgb, var(--fd-green) 10%, var(--fd-surface));
+  padding: 5px 8px;
+  border-radius: 20px;
+  font-weight: 500;
+}
+.fd-live i,
+.fd-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fd-accent,var(--fd-green));
+}
+.fd-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-shrink: 0;
+}
+.fd-day {
+  font-size: 12px;
+  color: var(--fd-muted);
+}
+.fd-day b {
+  font-size: 10px;
+  color: var(--fd-muted);
+  font-weight: 500;
+  margin-left: 8px;
+  padding: 4px 7px;
+  border: 1px solid var(--fd-border);
+  border-radius: 5px;
+}
+.fd-refresh {
+  background: var(--fd-surface);
+  border: 1px solid var(--fd-border);
+  padding: 9px 12px;
+  border-radius: 9px;
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  color: var(--fd-muted);
+}
+.fd-refresh:hover {
+  border-color: var(--fd-green);
+}
+.fd-refresh span {
+  display: flex;
+}
+.fd-spin {
+  animation: fd-spin 1.2s linear infinite;
+}
+@keyframes fd-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
