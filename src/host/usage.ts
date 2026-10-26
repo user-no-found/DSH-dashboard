@@ -3,8 +3,11 @@ import type { SessionPersistence } from '@deepseek-ai/dsh-session-persistence'
 import type { Price } from '../config.js'
 import type { UsageRange, ModelUsage, UsageRecord, UsageSnapshot } from '../shared/contracts.js'
 import { rangeIndex } from './range.js'
-import { usageRecords } from './usage-fold.js'
+import { UsageAccumulator } from './usage-fold.js'
 import { estimate, priceFor } from './pricing.js'
+import { AuxiliaryUsageCache } from './auxiliary-usage.js'
+import { NumericCache } from './numeric-cache.js'
+import { parseUsageHistory } from './usage-cache.js'
 
 /** Build interval totals and model series; an unpriced call does not erase priced calls. */
 export function aggregateUsage(records: readonly UsageRecord[], range: UsageRange, now: number, prices: readonly Price[]): UsageSnapshot {
@@ -45,76 +48,110 @@ export function aggregateUsage(records: readonly UsageRecord[], range: UsageRang
     models: [...models.values()].sort((a, b) => b.total - a.total) }
 }
 
-interface SessionUsage { records: UsageRecord[]; unreportedTimes: number[] }
-interface ReadResult extends SessionUsage { failed: number }
-/** Cache revision-matched numeric history, independently of each caller's date selection. */
+interface ReadResult { records: UsageRecord[]; unreportedTimes: number[]; failed: number }
+/** Reuse append-only session tails and serve last-good numeric snapshots while refreshing. */
 export class UsageCollector {
   private readonly abort = new AbortController()
-  private cache = new Map<string, SessionUsage & { revision: unknown }>()
+  private readonly cache = new Map<string, { revision: unknown; fold: UsageAccumulator }>()
+  private readonly views = new Map<string, { expires: number; pending?: Promise<UsageSnapshot> }>()
+  private readonly disk: NumericCache
+  private readonly auxiliary: AuxiliaryUsageCache
   private expires = 0
   private pending: Promise<ReadResult> | undefined
   private previous: ReadResult | undefined
-  constructor(private readonly persistence: SessionPersistence, private readonly prices: readonly Price[], private readonly ttlSeconds: number) {}
+  private sessionData: ReadResult | undefined
+  private updatedAt: number | null = null
+  private cached = false
+  private failure: string | null = null
+  constructor(private readonly persistence: SessionPersistence, private readonly prices: readonly Price[], private readonly ttlSeconds: number,
+    auxiliaryDirectories: readonly string[] = [], cacheFile?: string) {
+    this.disk = new NumericCache(cacheFile); this.auxiliary = new AuxiliaryUsageCache(auxiliaryDirectories)
+  }
+  async open(): Promise<void> {
+    const saved = await this.disk.read(parseUsageHistory)
+    if (saved) { this.previous = saved; this.updatedAt = saved.updatedAt; this.cached = true }
+  }
   private async read(): Promise<ReadResult> {
     const sessions = await this.persistence.list({ signal: this.abort.signal })
-    const records: UsageRecord[] = []
-    const unreportedTimes: number[] = []
+    const records: UsageRecord[] = [], unreportedTimes: number[] = []
     let failed = 0
     const active = new Set<string>(sessions.map(session => session.header.id))
     for (const id of this.cache.keys()) if (!active.has(id)) this.cache.delete(id)
     for (const session of sessions) {
       this.abort.signal.throwIfAborted()
+      const cached = this.cache.get(session.header.id)
       try {
-        const cached = this.cache.get(session.header.id)
         if (cached?.revision === session.revision) {
-          records.push(...cached.records); unreportedTimes.push(...cached.unreportedTimes); continue
+          const fold = cached.fold.snapshot(); records.push(...fold.records); unreportedTimes.push(...fold.unreportedTimes); continue
         }
         const handle = await this.persistence.open(session.header.id, 'read', { signal: this.abort.signal })
         try {
-          const result = await handle.read(undefined, undefined, { signal: this.abort.signal })
-          const fold = usageRecords(session.header.id, result.events, handle.inheritedEventCount)
-          this.cache.set(session.header.id, { revision: session.revision, ...fold })
-          records.push(...fold.records); unreportedTimes.push(...fold.unreportedTimes)
+          const fold = cached?.fold.inherited === handle.inheritedEventCount ? cached.fold : new UsageAccumulator(session.header.id, handle.inheritedEventCount)
+          const result = await handle.read(fold.nextSeq, undefined, { signal: this.abort.signal })
+          fold.append(result.events)
+          this.cache.set(session.header.id, { revision: session.revision, fold })
+          const value = fold.snapshot(); records.push(...value.records); unreportedTimes.push(...value.unreportedTimes)
         } finally { await handle.close() }
       } catch (error) {
         if (this.abort.signal.aborted) throw error
         failed++
+        if (cached) { const value = cached.fold.snapshot(); records.push(...value.records); unreportedTimes.push(...value.unreportedTimes) }
+        else records.push(...this.previous?.records.filter(row => row.session === session.header.id) ?? [])
       }
     }
     return { records, failed, unreportedTimes }
   }
-  /** Coalesce only disk reads; simultaneous windows always get independently filtered results. */
+  private render(range: UsageRange): UsageSnapshot {
+    const data = this.previous
+    const result = aggregateUsage(data?.records ?? [], range, Date.now(), this.prices)
+    const unreported = data?.unreportedTimes.filter(time => rangeIndex(range, time) >= 0).length ?? 0
+    const failed = data?.failed ?? 0, partial = failed > 0 || unreported > 0 || !result.exact || !!this.failure
+    return { ...result, updatedAt: this.updatedAt, cached: this.cached, failedSessions: failed, unreportedCalls: unreported,
+      status: !data ? 'loading' : partial ? 'partial' : 'ready', exact: !!data && result.exact && !partial,
+      cost: !data || !result.calls && (failed || unreported) ? null : result.cost,
+      costMax: !data || !result.calls && (failed || unreported) ? null : result.costMax,
+      costPartial: !data || result.costPartial || partial,
+      cacheHitPercent: partial ? null : result.cacheHitPercent,
+      message: [this.failure, failed ? `${failed} 个会话暂不可读，保留可用统计` : '',
+        unreported ? `${unreported} 次调用未报告有效用量，未计入 Token` : '',
+        !result.exact ? '部分提供方缺少缓存或总量，当前显示已报告 Token 下界' : ''].filter(Boolean).join('；') || null }
+  }
+  /** Return immediately; each requested range owns one bounded background refresh. */
+  view(range: UsageRange): UsageSnapshot {
+    const held = this.views.get(range.key) ?? { expires: 0 }
+    this.views.set(range.key, held)
+    if (!this.abort.signal.aborted && !held.pending && Date.now() >= held.expires) {
+      const work = this.snapshot(range).finally(() => { held.expires = Date.now() + this.ttlSeconds * 1000; held.pending = undefined })
+      held.pending = work
+      void work.catch(() => undefined)
+    }
+    return { ...this.render(range), refreshing: !!held.pending }
+  }
+  /** Blocking read for explicit verification; disk reads are shared across simultaneous windows. */
   async snapshot(range: UsageRange): Promise<UsageSnapshot> {
     try {
-      if (!this.previous || Date.now() >= this.expires) {
-        this.pending ??= this.read().then(result => {
-          this.previous = result; this.expires = Date.now() + this.ttlSeconds * 1000
-          return result
-        }).finally(() => { this.pending = undefined })
-        await this.pending
+      if (!this.sessionData || Date.now() >= this.expires) {
+        this.pending ??= this.read().finally(() => { this.pending = undefined })
+        this.sessionData = await this.pending
+        this.expires = Date.now() + this.ttlSeconds * 1000
       }
-      const data = this.previous!
-      const unreported = data.unreportedTimes.filter(time => rangeIndex(range, time) >= 0).length
-      const result = aggregateUsage(data.records, range, Date.now(), this.prices)
-      return { ...result, failedSessions: data.failed, unreportedCalls: unreported,
-        cost: !result.calls && (data.failed || unreported) ? null : result.cost,
-        costMax: !result.calls && (data.failed || unreported) ? null : result.costMax,
-        costPartial: result.costPartial || data.failed > 0 || unreported > 0,
-        cacheHitPercent: data.failed || unreported ? null : result.cacheHitPercent,
-        exact: result.exact && data.failed === 0 && unreported === 0,
-        status: data.failed || unreported || !result.exact ? 'partial' : 'ready',
-        message: [data.failed ? `${data.failed} 个会话暂不可读，当前为已读取部分` : '',
-          unreported ? `${unreported} 次调用未报告有效用量，未计入 Token` : '',
-          !result.exact ? '部分提供方缺少缓存或总量，当前显示已报告 Token 下界' : ''].filter(Boolean).join('；') || null }
+      const extra = await this.auxiliary.read(range, this.abort.signal), value = this.sessionData
+      this.previous = { records: [...value.records, ...extra.records], failed: value.failed + extra.failed,
+        unreportedTimes: [...value.unreportedTimes, ...extra.unreportedTimes] }
+      this.updatedAt = Date.now(); this.cached = false; this.failure = null
+      this.disk.save({ version: 1, ...this.previous, updatedAt: this.updatedAt })
+      return this.render(range)
     } catch (error) {
       if (this.abort.signal.aborted) throw error
-      return { ...aggregateUsage([], range, Date.now(), []), status: 'unavailable', cost: null, costMax: null, costPartial: true,
-        message: '暂时无法读取持久会话，用量不可用' }
+      this.failure = '后台读取暂不可用，保留上次成功统计。'
+      const value = this.render(range)
+      return { ...value, status: this.previous ? 'partial' : 'unavailable', cost: this.previous ? value.cost : null }
     }
   }
-  /** Cancel reads and settle the collector before plugin teardown. */
   async close(): Promise<void> {
     this.abort.abort()
+    await Promise.allSettled([...this.views.values()].flatMap(value => value.pending ? [value.pending] : []))
     try { await this.pending } catch (error) { if (!this.abort.signal.aborted) throw error }
+    await this.disk.drain()
   }
 }

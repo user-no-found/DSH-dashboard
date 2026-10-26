@@ -4,7 +4,7 @@ export interface Day {
   hours: { time: number; label: string }[]
 }
 export type DataStatus = 'loading' | 'ready' | 'partial' | 'unavailable'
-export interface Health { status: DataStatus; updatedAt: number | null; message: string | null }
+export interface Health { status: DataStatus; updatedAt: number | null; message: string | null; refreshing?: boolean; cached?: boolean }
 export interface DiskUsage { total: number; used: number; available: number; percent: number }
 export interface UsageRange {
   key: string; zone: string; from: string; to: string; label: string

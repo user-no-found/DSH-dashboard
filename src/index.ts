@@ -10,17 +10,22 @@ import { UsageCollector } from './host/usage.js'
 import { sampleResources } from './host/resources.js'
 import type { DashboardSnapshot, ResourceSnapshot } from './shared/contracts.js'
 import { release } from './shared/release.js'
+import { join } from 'node:path'
+import { createHash } from 'node:crypto'
 
 export const name = 'fndsh-dashboard'
-export const inject = ['connection', 'sessionPersistence']
+export const inject = ['connection', 'sessionPersistence', 'profileContext']
 
 /** Register authenticated routes and dispose collector work with the plugin fiber. */
-export function apply(ctx: Context, input: unknown): void {
+export async function apply(ctx: Context, input: unknown): Promise<void> {
   const config = resolveConfig(input)
-  const github = new GitCollector(config.github, (repository, error) => ctx.logger.warn(`dashboard: GitHub scan failed for ${repository}`, error))
-  const usage = new UsageCollector(ctx.sessionPersistence, config.prices, config.usageCacheSeconds)
+  const profile = (ctx as Context & { profileContext?: { home: string } }).profileContext
+  const directory = join(config.cacheDirectory, createHash('sha256').update(profile?.home ?? process.cwd()).digest('hex').slice(0, 24))
+  const github = new GitCollector(config.github, (repository, error) => ctx.logger.warn(`dashboard: GitHub scan failed for ${repository}`, error), join(directory, 'github.json'))
+  const usage = new UsageCollector(ctx.sessionPersistence, config.prices, config.usageCacheSeconds, config.auxiliaryUsageDirectories, join(directory, 'usage.json'))
+  await Promise.all([github.open(), usage.open()])
   let resources: ResourceSnapshot | null = null, resourceExpires = 0
-  let resourceTask: Promise<ResourceSnapshot> | undefined
+  let resourceTask: Promise<ResourceSnapshot | null> | undefined
   ctx.effect(() => () => Promise.all([github.close(), usage.close(), resourceTask]).then(() => undefined))
   ctx.effect(() => ctx.connection.fetch.register({
     path: '/api/fndsh-dashboard/snapshot', methods: ['GET'], requestBody: 'buffered',
@@ -44,13 +49,16 @@ export function apply(ctx: Context, input: unknown): void {
         resourceTask = sampleResources(config.gpu).then(value => {
           resources = value; resourceExpires = Date.now() + config.resourceCacheSeconds * 1000
           return value
+        }).catch(error => {
+          resourceExpires = Date.now() + config.resourceCacheSeconds * 1000
+          ctx.logger.warn('dashboard: resource sample failed', error)
+          return resources
         }).finally(() => { resourceTask = undefined })
       }
       const day = dayAt(Date.now(), config.timezone)
       try {
-        const [host, tokens] = await Promise.all([resourceTask ?? resources, usage.snapshot(range)])
         const snapshot: DashboardSnapshot = { release, now: Date.now(), day, usageRange: range, gitRange, refreshSeconds: config.refreshSeconds,
-          resources: host, github: github.snapshot(gitRange, selected), usage: tokens }
+          resources, github: github.snapshot(gitRange, selected), usage: usage.view(range) }
         return Response.json(snapshot, { headers: { 'cache-control': 'no-store' } })
       } catch {
         return Response.json({ error: '暂时无法读取面板数据，请稍后重试' }, { status: 503, headers: { 'cache-control': 'no-store' } })

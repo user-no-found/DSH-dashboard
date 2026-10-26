@@ -15,31 +15,42 @@ const valid = (value: number | undefined): value is number => typeof value === '
 /** These durable dispatch records carry no returned usage in the current Host format. */
 const unreportedRequests = new Set<string>(['session/title-llm-request'])
 /** A final message replaces a provisional sample for the same retry generation. */
-export function usageRecords(session: string, events: readonly SessionEvent[], inherited: number): { records: UsageRecord[]; unreportedTimes: number[] } {
-  const entries = new Map<string, UsageRecord>()
-  const missing = new Map<string, number>()
-  let provider = 'unknown', model = 'unknown', generation = 0
+export class UsageAccumulator {
+  private readonly entries = new Map<string, UsageRecord>()
+  private readonly missing = new Map<string, number>()
+  private provider = 'unknown'
+  private model = 'unknown'
+  private generation = 0
+  nextSeq = 0
+  constructor(private readonly session: string, readonly inherited: number) {}
+  append(events: readonly SessionEvent[]): void {
   for (const event of events) {
-    if (event.seq >= inherited && unreportedRequests.has(event.type)) missing.set(`aux:${event.seq}`, event.time)
+    if (event.seq < this.nextSeq) continue
+    this.nextSeq = event.seq + 1
+    if (event.seq >= this.inherited && unreportedRequests.has(event.type)) this.missing.set(`aux:${event.seq}`, event.time)
     if (event.type === 'request/header') {
-      provider = event.data.header.config.provider; model = event.data.header.config.model
+      this.provider = event.data.header.config.provider; this.model = event.data.header.config.model
     }
-    if (event.type === 'llm/retry-started') generation++
-    if (event.seq < inherited || (event.type !== 'assistant/message' && event.type !== 'assistant/attempt')) continue
-    const key = `${event.data.turn}:${event.data.step}:${generation}`
+    if (event.type === 'llm/retry-started') this.generation++
+    if (event.seq < this.inherited || (event.type !== 'assistant/message' && event.type !== 'assistant/attempt')) continue
+    const key = `${event.data.turn}:${event.data.step}:${this.generation}`
     const usage = sample(event)
-    if (!usage || !valid(usage.inputTokens) || !valid(usage.outputTokens)) { missing.set(key, event.time); continue }
-    if (usage.cacheReadTokens !== undefined && !valid(usage.cacheReadTokens)) { missing.set(key, event.time); continue }
-    if (usage.cacheWriteTokens !== undefined && !valid(usage.cacheWriteTokens)) { missing.set(key, event.time); continue }
+    if (!usage || !valid(usage.inputTokens) || !valid(usage.outputTokens)) { this.missing.set(key, event.time); continue }
+    if (usage.cacheReadTokens !== undefined && !valid(usage.cacheReadTokens)) { this.missing.set(key, event.time); continue }
+    if (usage.cacheWriteTokens !== undefined && !valid(usage.cacheWriteTokens)) { this.missing.set(key, event.time); continue }
     const minimum = usage.inputTokens + usage.outputTokens + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0)
     const exact = valid(usage.totalTokens) || (usage.cacheReadTokens !== undefined && usage.cacheWriteTokens !== undefined)
     const total = usage.totalTokens ?? minimum
-    if (!valid(total) || total < minimum || !Number.isSafeInteger(minimum)) { missing.set(key, event.time); continue }
-    const route = event.type === 'assistant/message' ? event.data.message.source : { provider, model }
-    entries.set(key, { session, key, time: event.time, provider: route.provider, model: route.model,
+    if (!valid(total) || total < minimum || !Number.isSafeInteger(minimum)) { this.missing.set(key, event.time); continue }
+    const route = event.type === 'assistant/message' ? event.data.message.source : { provider: this.provider, model: this.model }
+    this.entries.set(key, { session: this.session, key, time: event.time, provider: route.provider, model: route.model,
       input: usage.inputTokens, output: usage.outputTokens, total, exact,
       cacheRead: usage.cacheReadTokens ?? null, cacheWrite: usage.cacheWriteTokens ?? null })
-    missing.delete(key)
+    this.missing.delete(key)
   }
-  return { records: [...entries.values()], unreportedTimes: [...missing.values()] }
+  }
+  snapshot(): { records: UsageRecord[]; unreportedTimes: number[] } { return { records: [...this.entries.values()], unreportedTimes: [...this.missing.values()] } }
+}
+export function usageRecords(session: string, events: readonly SessionEvent[], inherited: number): { records: UsageRecord[]; unreportedTimes: number[] } {
+  const fold = new UsageAccumulator(session, inherited); fold.append(events); return fold.snapshot()
 }

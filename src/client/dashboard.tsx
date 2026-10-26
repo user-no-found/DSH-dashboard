@@ -7,21 +7,28 @@ import { readSnapshot, snapshotUrl } from './wire.js'
 import { GitPanel } from './git-panel.js'
 import { TokenPanel } from './token-panel.js'
 import { DashboardIcon } from './icon.js'
+import { cachedSnapshot, rememberSnapshot } from './snapshot-cache.js'
 
 /** Fetch the current snapshot with cancellation and no overlapping poll loops. */
 export function Dashboard() {
-  const [data, setData] = useState<DashboardSnapshot | null>(null)
+  const [data, setData] = useState<DashboardSnapshot | null>(() => cachedSnapshot('days=1', 'days=1', ''))
   const [repository, setRepository] = useState('')
   const [rangeQuery, setRangeQuery] = useState('days=1')
   const [gitQuery, setGitQuery] = useState('days=1')
-  const [loaded, setLoaded] = useState({ repository: '', rangeQuery: '', gitQuery: '' })
+  const [loaded, setLoaded] = useState(() => data ? { repository: '', rangeQuery: 'days=1', gitQuery: 'days=1' } : { repository: '', rangeQuery: '', gitQuery: '' })
   const [revision, setRevision] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     const abort = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
+    let pending = false
+    const previous = cachedSnapshot(rangeQuery, gitQuery, repository)
+    if (previous) { setData(previous); setLoaded({ repository, rangeQuery, gitQuery }) }
     const poll = async () => {
+      clearTimeout(timer)
+      if (pending || abort.signal.aborted || document.hidden) return
+      pending = true
       setBusy(true)
       let seconds = 5
       try {
@@ -31,15 +38,18 @@ export function Dashboard() {
         if (repository) url.searchParams.set('repository', repository)
         const response = await fetch(url, { signal: abort.signal, credentials: 'same-origin', cache: 'no-store' })
         const snapshot = await readSnapshot(response)
-        if (!abort.signal.aborted) { setData(snapshot); setLoaded({ repository, rangeQuery, gitQuery }); setError(null); seconds = snapshot.refreshSeconds }
+        if (!abort.signal.aborted) { rememberSnapshot(rangeQuery, gitQuery, repository, snapshot); setData(snapshot); setLoaded({ repository, rangeQuery, gitQuery }); setError(null); seconds = snapshot.refreshSeconds }
       } catch (failure) {
         if (!abort.signal.aborted) setError(failure instanceof Error ? failure.message : '连接暂不可用')
       } finally {
-        if (!abort.signal.aborted) { setBusy(false); timer = setTimeout(() => { void poll() }, seconds * 1000) }
+        pending = false
+        if (!abort.signal.aborted) { setBusy(false); if (!document.hidden) timer = setTimeout(() => { void poll() }, seconds * 1000) }
       }
     }
     void poll()
-    return () => { abort.abort(); clearTimeout(timer) }
+    const visibility = () => { clearTimeout(timer); if (!document.hidden) void poll() }
+    document.addEventListener('visibilitychange', visibility)
+    return () => { abort.abort(); clearTimeout(timer); document.removeEventListener('visibilitychange', visibility) }
   }, [repository, revision, rangeQuery, gitQuery])
   const gitMatches = loaded.gitQuery === gitQuery && loaded.repository === repository
   const usageMatches = loaded.rangeQuery === rangeQuery

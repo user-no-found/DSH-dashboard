@@ -11,7 +11,8 @@ export async function verifyLayout(page) {
   assert.equal(await page.locator('.fndsh-dashboard > .fd-trends').count(), 0)
   const headingIcon = await page.locator('.fd-header .fd-dashboard-icon').boundingBox()
   const sidebarIcon = await page.getByRole('button', { name: '资源与用量', exact: true }).locator('.fd-dashboard-icon').boundingBox()
-  assert.ok(headingIcon.width >= 52 && sidebarIcon.width === 20)
+  assert.ok(headingIcon.width >= 52 && sidebarIcon.width === 16,
+    `Host expanded sidebar supplies 16px: heading=${headingIcon.width}, sidebar=${sidebarIcon.width}`)
   assert.ok(await page.locator('.fd-header .fd-dashboard-icon').evaluate(image => image.naturalWidth === image.naturalHeight))
   console.log('Layout passed: equal desktop panels, nested usage summaries/trends, large heading and compact sidebar artwork')
 }

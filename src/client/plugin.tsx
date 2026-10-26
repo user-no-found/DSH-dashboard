@@ -10,6 +10,7 @@ import responsive from './responsive.css'
 import theme from './theme.css'
 import range from './range.css'
 import details from './details.css'
+import { clearSnapshots } from './snapshot-cache.js'
 
 /** Documented subset of the injected Slots service consumed by this plugin. */
 interface DashboardClient extends Context {
@@ -22,6 +23,7 @@ export const inject = ['slots']
 const panel = 'fndsh-dashboard'
 /** Register native sidebar navigation and a session-independent main page. */
 export function apply(ctx: DashboardClient): void {
+  ctx.effect(() => () => clearSnapshots())
   ctx.effect(() => {
     const style = document.createElement('style')
     style.textContent = [shell, cards, charts, responsive, theme, range, details].join('\n')

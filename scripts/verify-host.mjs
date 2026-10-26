@@ -14,6 +14,7 @@ import { replaceIsolatedClient, verifyUpgrade } from './verify-upgrade.mjs'
 import { release } from '../lib/shared/release.js'
 import { verifyArtwork } from './verify-artwork.mjs'
 import { verifyLayout } from './verify-layout.mjs'
+import { verifyNonblocking, waitUsage } from './verify-caching.mjs'
 
 const { values } = parseArgs({ options: {
   fndsh: { type: 'string' }, playwright: { type: 'string' }, chromium: { type: 'string' },
@@ -109,7 +110,7 @@ try {
     await signIn.getByRole('button', { name: '关闭', exact: true }).click()
     await signIn.waitFor({ state: 'hidden' })
   }
-  await page.getByRole('button', { name: '资源与用量', exact: true }).click({ timeout: 60000 })
+  await verifyNonblocking({ app, page })
   if (values['upgrade-from']) await verifyUpgrade({ page, app, archive, packageName: manifest.name, artifacts })
   await page.waitForFunction(() => {
     const value = document.querySelector('.fd-resource-top>strong')
@@ -194,7 +195,7 @@ try {
   assert.equal(disabled.application, 'applied', JSON.stringify(disabled))
   const enabled = await app.ctx.pluginManager.setBundleEnabled(manifest.name, true)
   assert.equal(enabled.application, 'applied', JSON.stringify(enabled))
-  const populated = await page.evaluate(async () => (await fetch('api/fndsh-dashboard/snapshot')).json())
+  const populated = await waitUsage(page, expected.total)
   assert.equal(populated.usage.status, 'ready')
   for (const key of ['total', 'calls', 'sessions']) assert.equal(populated.usage[key], expected[key], key)
   assert.equal(populated.usage.models.length, expected.models)

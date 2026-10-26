@@ -17,4 +17,5 @@
           timeoutSeconds: 30
           concurrency: 4
           maxDays: 366
+          maxCachedCommits: 50000
         prices: []

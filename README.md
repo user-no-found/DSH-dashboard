@@ -10,7 +10,7 @@
 
 NVIDIA 指标使用 `nvidia-smi` 补充读取，按 PCI 地址匹配设备；空闲时的 0% 与 0 显存会正常显示。命令不存在、无驱动、权限不足或超时，不影响 CPU、内存与磁盘读取；保留已有可用指标，无法取得的字段仍显示“—”，不冒充零。其他显卡继续使用采集库实际提供的指标。
 
-第三方插件更换版本时，若宿主没有提供更新入口，先在插件页停用并卸载旧版本，再安装新归档。插件不单独存储会话和用量数据库，卸载不会删除 FnDSH 的持久会话。
+第三方插件更换版本时，若宿主没有提供更新入口，先在插件页停用并卸载旧版本，再安装新归档。插件只保存可重建的数字缓存，不保存会话正文；卸载不会删除 FnDSH 的持久会话。
 
 GitHub 使用主机现有 `gh` 命令及该用户的授权。插件不保存 GitHub token，也不向浏览器传递授权信息。主机先完成 `gh auth login`；应用运行账号须能使用该授权。未连接、限流、网络错误和部分仓库失败均显示明确状态。
 
@@ -22,7 +22,7 @@ GitHub 使用主机现有 `gh` 命令及该用户的授权。插件不保存 Git
 
 浏览器与 Host 在构建时使用同一个由源码、依赖锁和 `package.json` 生成的构建标识。页面请求携带 `client_build`，Host 遇到不同构建返回 `409 / DASHBOARD_BUILD_MISMATCH`；后台还没有版本信息时，页面明确提示重新加载后台，不会把升级错配笼统显示为“数据格式无效”。同一构建中的异常数据会指出具体字段；读取失败时保留此前有效数据，不把尚未读取的用量或硬件说成零用量、未检测设备。
 
-原图完整保存在源码的 `icon.png`；实际 `icon.webp` 去掉两侧透明空白，保留图形和透明度，形成方形图标，以增大列表中的有效图形并符合 FnDSH 图标不超过 256 KiB 的限制。侧栏显示为 20px，标题为 52px。插件列表读取包内图标，浏览器模块内嵌同一文件；均不依赖提供图片时的原目录，删除原目录不影响构建、安装和使用。
+原图完整保存在源码的 `icon.png`；实际 `icon.webp` 去掉两侧透明空白，保留图形和透明度，形成方形图标，以增大列表中的有效图形并符合 FnDSH 图标不超过 256 KiB 的限制。侧栏尺寸跟随宿主（展开 16px、收起 18px），标题为 52px。插件列表读取包内图标，浏览器模块内嵌同一文件；均不依赖提供图片时的原目录，删除原目录不影响构建、安装和使用。
 
 ## 配置
 
@@ -36,6 +36,7 @@ GitHub 使用主机现有 `gh` 命令及该用户的授权。插件不保存 Git
     refreshSeconds: 3
     resourceCacheSeconds: 2
     usageCacheSeconds: 15
+    # cacheDirectory: /absolute/path/to/private/dashboard-cache
     maxUsageDays: 366
     gpu:
       nvidiaCommand: nvidia-smi
@@ -47,12 +48,19 @@ GitHub 使用主机现有 `gh` 命令及该用户的授权。插件不保存 Git
       timeoutSeconds: 30
       concurrency: 4
       maxDays: 366
+      maxCachedCommits: 50000
     prices: []
 ```
 
 `timezone` 为 `system`（主机时区）或 IANA 时区，例如 `Asia/Shanghai`、`UTC`。日期区间包含所选结束日期，时间边界是开始日零点至结束日的下一日零点，处理夏令时的 23/25 小时日。`maxUsageDays` 为单次查询的最大跨度，默认 366 天，可设 1–3660 的整数；它不删除历史记录。`github.maxDays` 单独限制 GitHub 查询跨度，默认同为 366 天、可设 1–3660；两个日期控件互不影响。拒绝未来、倒置、缺失或超限日期。刷新和缓存单位为秒；GitHub 缓存至少 60 秒，查询并发为 1–10。磁盘、CPU 等由后端缓存，多个浏览器共享采样；GitHub 扫描在后台运行并显示仓库进度。
 
 `gpu.nvidiaCommand` 是主机 `nvidia-smi` 的命令名或可执行文件绝对路径；默认 `nvidia-smi`。`gpu.timeoutSeconds` 是单次补采超时，默认 3 秒，最小 0.1 秒。在服务 PATH 未包含驱动命令时可配置绝对路径，例如 `/usr/bin/nvidia-smi`，按宿主提示重启后生效，无需重新构建插件。
+
+页面切换会复用当前插件生命周期内按日期和仓库保存的快照，隐藏页暂停轮询。后台先返回已保存的统计并标注查询时间，在后台更新；资源采样与 Token 扫描不阻塞快照响应。首次无记录时显示读取中，不把等待查询表示为零。
+
+`cacheDirectory` 默认是 `$DSH_HOME/plugins/dashboard/cache`（没有 `DSH_HOME` 时使用 `~/.dsh/plugins/dashboard/cache`），其下按 profile 目录摘要隔离，目录 `0700`、文件 `0600`。`github.json` 保存账号标识、仓库/SHA 的数字统计和最近日期快照；重启后先核对当前 GitHub 账号，再恢复匹配缓存，不保存 GitHub token。`github.maxCachedCommits` 控制最多保存的提交详情数，默认 50000，可配置 1–1000000；同一仓库/SHA 的详情在不同日期区间间复用，分支列表和提交成员仍定期核对。
+
+`usage.json` 只保存数字用量与统计时间，先供页面显示；宿主 revision 只在同一服务实例有效，所以重启后后台核验完整会话一次。同实例中未变 revision 不重读，变化日志只读取并处理追加事件；最终输出会替换相应临时样本，重试、继承历史与缓存 Token 的去重口径保持一致。CyberStrikeAI 的数字 JSONL 账本复用未变化文件，追加时只解析新内容，轮转或截断后重读；半行会在补齐后重新解析。读取失败保留可用统计并标记，缓存不作为账单或官方额度授权。
 
 `prices` 按 provider/model 精确匹配并优先覆盖内置价格，适合代理商报价、特殊档位或未收录模型。金额为 USD/百万 Token，四种单价都必须提供：
 
@@ -113,3 +121,5 @@ corepack pnpm verify:host --fndsh /path/to/FnDSH \
 增加 `--pnpm /absolute/path/to/pnpm.mjs` 会使用受限的服务 PATH，预装归档后再通过宿主的 `pnpmCommand` 配置调用真实 `PluginManager.installBundle` 重新安装；宿主启动不传包管理器覆盖，用于验证 NAS 服务安装路径。
 
 增加 `--upgrade-from /absolute/path/to/fndsh-dsh-dashboard-0.2.0.tgz` 会先安装旧归档，在临时 profile 内仅替换网页代码以复现旧后台/新页面，再通过插件管理器安装最终归档验证恢复。profile 位于插件源码目录之外，避免 Node 的包自引用干扰实际归档加载；替换文件以原子重命名完成，不更改 pnpm 存储中的共享文件。原图标目录不参与测试：安装后的图标和页面内嵌图像均与包内 `icon.webp` 比较 SHA-256，并检查宿主体积限制。
+
+CyberStrikeAI 插件使用 FnDSH 模型时产生的数字账本也纳入用量统计。默认读取 `$DSH_HOME/plugins/cyberstrike/usage`，可在 dashboard 配置的 `auxiliaryUsageDirectories` 指定最多 16 个绝对路径（空数组关闭）。自定义 CyberStrikeAI 的 `dataDirectory` 后，把该目录下的 `usage` 路径填入这里。仅读取数字用量，不读取原始聊天；相同调用 ID 去重，缓存输入按独立桶相加，缺少报告仍标记为不完整。

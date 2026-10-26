@@ -13,7 +13,10 @@ const paginate = rows => rows.slice((page - 1) * 100, page * 100)
 const repository = url.pathname.split('/').slice(2, 4).join('/')
 const commits = scenario.repoCommits?.[repository] ?? scenario.commits
 let result
-if (url.pathname === '/user') result = { login: 'owner' }
+if (url.pathname === '/user') {
+  if (scenario.userDelay) await new Promise(resolve => setTimeout(resolve, scenario.userDelay))
+  result = { login: scenario.account ?? 'owner', id: scenario.accountId ?? 1 }
+}
 else if (url.pathname === '/user/repos') {
   if (url.searchParams.get('affiliation') !== 'owner') throw new Error('Owner affiliation is required')
   result = paginate(scenario.repositories.map(name => ({ full_name: name })))
