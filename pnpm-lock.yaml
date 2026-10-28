@@ -39,6 +39,9 @@ importers:
       '@fndsh/build-config':
         specifier: file:vendor/fndsh-build-config-0.1.0.tgz
         version: file:vendor/fndsh-build-config-0.1.0.tgz
+      '@fndsh/time':
+        specifier: file:vendor/fndsh-time-0.1.0.tgz
+        version: file:vendor/fndsh-time-0.1.0.tgz
       '@types/luxon':
         specifier: 3.7.6
         version: 3.7.6
@@ -365,6 +368,11 @@ packages:
     resolution: {integrity: sha512-b4ZgN65/WCrqQWAP3bwu8Wq30eel9qinZTMwMsgsdLTd7jbiD41gG6FqwAKUckeU9r+EC4YzfO3SBLecNsRdKw==, tarball: file:vendor/fndsh-build-config-0.1.0.tgz}
     version: 0.1.0
 
+  '@fndsh/time@file:vendor/fndsh-time-0.1.0.tgz':
+    resolution: {integrity: sha512-JzhOBUBJD7j/k1m0sFVs1nd1KnFYqUzQfKzDyg9+nDvN+R+QzxYV3U+L9AnDLyF42QdQbG5mKnnyvs5ZiZjmiw==, tarball: file:vendor/fndsh-time-0.1.0.tgz}
+    version: 0.1.0
+    engines: {node: '>=24.18.0 <25'}
+
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
 
@@ -647,6 +655,8 @@ snapshots:
     optional: true
 
   '@fndsh/build-config@file:vendor/fndsh-build-config-0.1.0.tgz': {}
+
+  '@fndsh/time@file:vendor/fndsh-time-0.1.0.tgz': {}
 
   '@standard-schema/spec@1.1.0': {}
 

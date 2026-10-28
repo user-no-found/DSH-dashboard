@@ -32,7 +32,6 @@ GitHub 使用主机现有 `gh` 命令及该用户的授权。插件不保存 Git
 - id: fndsh-dashboard
   name: '@fndsh/dsh-dashboard'
   config:
-    timezone: system
     refreshSeconds: 3
     resourceCacheSeconds: 2
     usageCacheSeconds: 15
@@ -52,7 +51,7 @@ GitHub 使用主机现有 `gh` 命令及该用户的授权。插件不保存 Git
     prices: []
 ```
 
-`timezone` 为 `system`（主机时区）或 IANA 时区，例如 `Asia/Shanghai`、`UTC`。日期区间包含所选结束日期，时间边界是开始日零点至结束日的下一日零点，处理夏令时的 23/25 小时日。`maxUsageDays` 为单次查询的最大跨度，默认 366 天，可设 1–3660 的整数；它不删除历史记录。`github.maxDays` 单独限制 GitHub 查询跨度，默认同为 366 天、可设 1–3660；两个日期控件互不影响。拒绝未来、倒置、缺失或超限日期。刷新和缓存单位为秒；GitHub 缓存至少 60 秒，查询并发为 1–10。磁盘、CPU 等由后端缓存，多个浏览器共享采样；GitHub 扫描在后台运行并显示仓库进度。
+插件统一采用 `Asia/Shanghai`（东八区），服务器和浏览器时区不改变统计日期。`timezone` 不再作为独立配置；日期区间包含所选结束日期，边界为东八区开始日零点至结束日下一日零点。`maxUsageDays` 为单次查询的最大跨度，默认 366 天，可设 1–3660 的整数；它不删除历史记录。`github.maxDays` 单独限制 GitHub 查询跨度，默认同为 366 天、可设 1–3660；两个日期控件互不影响。拒绝未来、倒置、缺失或超限日期。刷新和缓存单位为秒；GitHub 缓存至少 60 秒，查询并发为 1–10。磁盘、CPU 等由后端缓存，多个浏览器共享采样；GitHub 扫描在后台运行并显示仓库进度。
 
 `gpu.nvidiaCommand` 是主机 `nvidia-smi` 的命令名或可执行文件绝对路径；默认 `nvidia-smi`。`gpu.timeoutSeconds` 是单次补采超时，默认 3 秒，最小 0.1 秒。在服务 PATH 未包含驱动命令时可配置绝对路径，例如 `/usr/bin/nvidia-smi`，按宿主提示重启后生效，无需重新构建插件。
 
@@ -123,3 +122,5 @@ corepack pnpm verify:host --fndsh /path/to/FnDSH \
 增加 `--upgrade-from /absolute/path/to/fndsh-dsh-dashboard-0.2.0.tgz` 会先安装旧归档，在临时 profile 内仅替换网页代码以复现旧后台/新页面，再通过插件管理器安装最终归档验证恢复。profile 位于插件源码目录之外，避免 Node 的包自引用干扰实际归档加载；替换文件以原子重命名完成，不更改 pnpm 存储中的共享文件。原图标目录不参与测试：安装后的图标和页面内嵌图像均与包内 `icon.webp` 比较 SHA-256，并检查宿主体积限制。
 
 CyberStrikeAI 插件使用 FnDSH 模型时产生的数字账本也纳入用量统计。默认读取 `$DSH_HOME/plugins/cyberstrike/usage`，可在 dashboard 配置的 `auxiliaryUsageDirectories` 指定最多 16 个绝对路径（空数组关闭）。自定义 CyberStrikeAI 的 `dataDirectory` 后，把该目录下的 `usage` 路径填入这里。仅读取数字用量，不读取原始聊天；相同调用 ID 去重，缓存输入按独立桶相加，缺少报告仍标记为不完整。
+
+顶部中央时钟每秒更新，并按后台时间校准；初次打开、页面恢复及每 5 分钟重新校时，不触发每秒资源采样。`GET api/fndsh-time` 通过宿主已认证连接返回服务器 epoch 毫秒、`Asia/Shanghai` 和 UTC+8 偏移，响应不缓存；接口独立于资源/GitHub/用量收集。公共函数与协议见 `@fndsh/time`，随独立构建生成 `lib/shared/time.js`，运行时无相邻源码依赖。

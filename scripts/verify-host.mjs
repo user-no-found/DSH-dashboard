@@ -15,6 +15,8 @@ import { release } from '../lib/shared/release.js'
 import { verifyArtwork } from './verify-artwork.mjs'
 import { verifyLayout } from './verify-layout.mjs'
 import { verifyNonblocking, waitUsage } from './verify-caching.mjs'
+import { TIME_ZONE } from '../lib/shared/time.js'
+import { verifyTime } from './verify-time.mjs'
 
 const { values } = parseArgs({ options: {
   fndsh: { type: 'string' }, playwright: { type: 'string' }, chromium: { type: 'string' },
@@ -37,13 +39,14 @@ const temporary = mkdtempSync(join(verifierCache, 'fndsh-dashboard-host-'))
 process.env.DSH_HOME = join(temporary, 'home')
 process.env.DSH_AGENTS_HOME = join(temporary, 'agents')
 process.env.DSH_TELEMETRY_DISABLED = '1'
+process.env.TZ = 'America/Los_Angeles'
 process.env.NARB_NATIVE_CACHE_DIR = join(temporary, 'native')
 if (values.pnpm) process.env.PATH = `${join(resolve(values.fndsh), '.cache/payload/runtime/bin')}:/usr/local/bin:/usr/bin:/bin`
 const { runProfile } = await import(pathToFileURL(join(dirname(anchor), 'lib/profile-boot.js')).href)
 const appBoot = await importHost('@deepseek-ai/dsh-app-boot')
 const { runPluginCommand } = await importHost('@deepseek-ai/dsh-plugin-manager/operations')
 const { createLaunchEnvironmentSnapshot } = await importHost('@deepseek-ai/dsh-launch-environment')
-const gitFixture = seedGit(temporary, Intl.DateTimeFormat().resolvedOptions().timeZone)
+const gitFixture = seedGit(temporary, TIME_ZONE)
 const profile = 'dashboard-browser-verification'
 const directory = appBoot.resolveProfileDir(profile)
 appBoot.initProfile(directory, ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'])
@@ -93,17 +96,21 @@ try {
   const origin = `http://127.0.0.1:${app.ctx.webServer.port}`
   const forbidden = await fetch(`${origin}/api/fndsh-dashboard/snapshot`)
   assert.ok([401, 403].includes(forbidden.status), `unauthenticated API answered ${forbidden.status}`)
+  assert.ok([401, 403].includes((await fetch(`${origin}/api/fndsh-time`)).status), 'clock endpoint bypassed authentication')
   const requireBrowser = createRequire(resolve(values.playwright))
   const { chromium } = requireBrowser('playwright')
   browser = await chromium.launch({ executablePath: resolve(values.chromium), headless: true, args: ['--no-sandbox'] })
-  const context = await browser.newContext({ viewport: { width: 1600, height: 1600 }, locale: 'zh-CN', reducedMotion: 'reduce' })
+  const context = await browser.newContext({ viewport: { width: 1600, height: 1600 }, locale: 'zh-CN', reducedMotion: 'reduce', timezoneId: 'America/Los_Angeles' })
   page = await context.newPage()
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   await page.goto(app.ctx.connection.authenticatedUrl(origin), { waitUntil: 'domcontentloaded' })
   const welcome = page.getByRole('dialog').filter({ hasText: '预览版说明' })
-  await welcome.getByRole('button', { name: '继续', exact: true }).click({ timeout: 30000 })
-  await welcome.waitFor({ state: 'hidden' })
+  await welcome.waitFor({ state: 'visible', timeout: 3000 }).catch(() => undefined)
+  if (await welcome.isVisible()) {
+    await welcome.getByRole('button', { name: '继续', exact: true }).click()
+    await welcome.waitFor({ state: 'hidden' })
+  }
   const signIn = page.getByRole('dialog').filter({ hasText: '你的项目和文件保存在本地' })
   await signIn.waitFor({ state: 'visible', timeout: 4000 }).catch(() => undefined)
   if (await signIn.isVisible()) {
@@ -117,6 +124,7 @@ try {
     return value && value.textContent !== '—'
   }, undefined, { timeout: 30000 })
   const response = await page.evaluate(async () => (await fetch('api/fndsh-dashboard/snapshot')).json())
+  await verifyTime(page)
   assert.equal(response.release.build, release.build)
   const conflict = await page.evaluate(async () => {
     const response = await fetch('api/fndsh-dashboard/snapshot?client_build=old-process-build')

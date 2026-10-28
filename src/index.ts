@@ -12,6 +12,7 @@ import type { DashboardSnapshot, ResourceSnapshot } from './shared/contracts.js'
 import { release } from './shared/release.js'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
+import { clockSnapshot, TIME_API_PATH } from './shared/time.js'
 
 export const name = 'fndsh-dashboard'
 export const inject = ['connection', 'sessionPersistence', 'profileContext']
@@ -19,6 +20,10 @@ export const inject = ['connection', 'sessionPersistence', 'profileContext']
 /** Register authenticated routes and dispose collector work with the plugin fiber. */
 export async function apply(ctx: Context, input: unknown): Promise<void> {
   const config = resolveConfig(input)
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: TIME_API_PATH, methods: ['GET'], requestBody: 'buffered',
+    fetch: async () => Response.json(clockSnapshot(), { headers: { 'cache-control': 'no-store' } }),
+  }))
   const profile = (ctx as Context & { profileContext?: { home: string } }).profileContext
   const directory = join(config.cacheDirectory, createHash('sha256').update(profile?.home ?? process.cwd()).digest('hex').slice(0, 24))
   const github = new GitCollector(config.github, (repository, error) => ctx.logger.warn(`dashboard: GitHub scan failed for ${repository}`, error), join(directory, 'github.json'))

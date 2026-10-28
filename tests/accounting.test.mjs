@@ -85,7 +85,7 @@ test('persistent-session collection closes read handles, reuses revisions and sc
   } finally { await collector.close() }
 })
 test('invalid deployment values fail at configuration load', () => {
-  assert.throws(() => resolveConfig({ timezone: 'not/a/zone' }), /timezone/)
+  assert.equal(resolveConfig({ timezone: 'system' }).timezone, 'Asia/Shanghai')
   assert.throws(() => resolveConfig({ github: { concurrency: 0 } }), /concurrency/)
   assert.throws(() => resolveConfig({ prices: [{ model: 'm' }] }), /provider/)
   assert.throws(() => resolveConfig({ maxUsageDays: 0 }), /maxUsageDays/)

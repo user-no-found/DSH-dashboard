@@ -2,7 +2,6 @@
     - id: fndsh-dashboard
       name: '@fndsh/dsh-dashboard'
       config:
-        timezone: system
         refreshSeconds: 3
         resourceCacheSeconds: 2
         usageCacheSeconds: 15

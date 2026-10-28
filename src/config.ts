@@ -1,5 +1,5 @@
 /** Validate editable profile settings before starting collectors. */
-import { DateTime } from 'luxon'
+import { TIME_ZONE } from './shared/time.js'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 
@@ -32,9 +32,6 @@ export function resolveConfig(input: unknown): Config {
   const value = object(input, 'dashboard')
   const github = object(value.github ?? {}, 'github')
   const gpu = object(value.gpu ?? {}, 'gpu')
-  const zone = text(value.timezone ?? 'system', 'timezone')
-  const timezone = zone === 'system' ? Intl.DateTimeFormat().resolvedOptions().timeZone : zone
-  if (!DateTime.now().setZone(timezone).isValid) throw new Error('timezone: invalid IANA time zone')
   const enabled = github.enabled ?? true
   if (typeof enabled !== 'boolean') throw new Error('github.enabled: expected boolean')
   const concurrency = number(github.concurrency ?? 4, 'github.concurrency', 1)
@@ -53,7 +50,7 @@ export function resolveConfig(input: unknown): Config {
   if (!Array.isArray(directories) || directories.length > 16 || directories.some(path => typeof path !== 'string' || !isAbsolute(path))) throw new Error('auxiliaryUsageDirectories: expected absolute paths')
   return {
     auxiliaryUsageDirectories: directories, cacheDirectory,
-    timezone, maxUsageDays, refreshSeconds: number(value.refreshSeconds ?? 3, 'refreshSeconds', 1),
+    timezone: TIME_ZONE, maxUsageDays, refreshSeconds: number(value.refreshSeconds ?? 3, 'refreshSeconds', 1),
     resourceCacheSeconds: number(value.resourceCacheSeconds ?? 2, 'resourceCacheSeconds', 1),
     usageCacheSeconds: number(value.usageCacheSeconds ?? 15, 'usageCacheSeconds', 1),
     gpu: { nvidiaCommand: text(gpu.nvidiaCommand ?? 'nvidia-smi', 'gpu.nvidiaCommand'),

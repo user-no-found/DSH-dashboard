@@ -8,6 +8,8 @@ import { GitPanel } from './git-panel.js'
 import { TokenPanel } from './token-panel.js'
 import { DashboardIcon } from './icon.js'
 import { cachedSnapshot, rememberSnapshot } from './snapshot-cache.js'
+import { formatTime, TIME_ZONE } from '../shared/time.js'
+import { LiveClock } from './clock.js'
 
 /** Fetch the current snapshot with cancellation and no overlapping poll loops. */
 export function Dashboard() {
@@ -55,7 +57,8 @@ export function Dashboard() {
   const usageMatches = loaded.rangeQuery === rangeQuery
   return <main className="fndsh-dashboard">
     <header className="fd-header"><div><span className="fd-eyebrow">FNDSH · WORKSPACE INSIGHTS</span><h1><DashboardIcon size={52} />资源与用量<span className="fd-live"><i />实时面板</span></h1><p>主机运行状态、代码进展与每一次模型调用。</p></div>
-      <div className="fd-header-actions"><span className="fd-day">{data?.day.key ?? '今日'}<b>{data?.day.zone ?? '主机时区'}</b></span><button className="fd-refresh" aria-label="刷新面板" onClick={() => setRevision(value => value + 1)}><span className={busy ? 'fd-spin' : ''}><Icon name="refresh" size={17} /></span>刷新</button></div>
+      <LiveClock />
+      <div className="fd-header-actions"><span className="fd-day">{data?.day.key ?? '今日'}<b>{TIME_ZONE}</b></span><button className="fd-refresh" aria-label="刷新面板" onClick={() => setRevision(value => value + 1)}><span className={busy ? 'fd-spin' : ''}><Icon name="refresh" size={17} /></span>刷新</button></div>
     </header>
     {error && <div className="fd-notice" role="alert">面板读取失败 · {error}</div>}
     <ResourceCards data={data?.resources ?? null} />
@@ -64,6 +67,6 @@ export function Dashboard() {
         repositories={data?.github.repositories ?? []} repository={repository} onRepository={setRepository} query={gitQuery} onQuery={setGitQuery} />
       <TokenPanel data={data} matches={usageMatches} query={rangeQuery} onQuery={setRangeQuery} busy={busy} error={error} />
     </div>
-    <footer className="fd-footer"><span><i className="fd-dot green" />{data?.resources?.hostname ?? 'FnDSH 主机'} · 自动刷新</span><span>最后读取 {data ? new Date(data.now).toLocaleTimeString('zh-CN') : '—'} · 数据仅来自当前 FnDSH 实例</span></footer>
+    <footer className="fd-footer"><span><i className="fd-dot green" />{data?.resources?.hostname ?? 'FnDSH 主机'} · 自动刷新</span><span>最后读取 {data ? formatTime(data.now) : '—'} · 数据仅来自当前 FnDSH 实例</span></footer>
   </main>
 }
