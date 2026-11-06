@@ -27,7 +27,7 @@ export async function apply(ctx: Context, input: unknown): Promise<void> {
   }))
   const profile = (ctx as Context & { profileContext?: { home: string } }).profileContext
   const directory = join(config.cacheDirectory, createHash('sha256').update(profile?.home ?? process.cwd()).digest('hex').slice(0, 24))
-  const github = new GitCollector(config.github, (repository, error) => ctx.logger.warn(`dashboard: GitHub scan failed for ${repository}`, error), join(directory, 'github.json'))
+  const github = new GitCollector(config.github, (repository, error) => ctx.logger.warn(`dashboard: GitHub scan failed for ${repository}`, error), join(directory, 'github.json'), config.timezone)
   const usage = new UsageCollector(ctx.sessionPersistence, config.prices, config.usageCacheSeconds, config.auxiliaryUsageDirectories,
     join(directory, 'usage.json'), { maxRecords: config.maxCachedUsageRecords, readTimeoutMilliseconds: config.usageReadTimeoutSeconds * 1000 })
   await Promise.all([github.open(), usage.open()])

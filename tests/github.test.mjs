@@ -87,8 +87,8 @@ test('queued date windows stay isolated, reuse repository filters, and include h
     assert.equal(readFileSync(join(directory, 'requests.jsonl'), 'utf8'), before, 'filters and cached intervals require no scan')
     assert.equal((await settled(old)).additions, 40)
     const requests = readFileSync(join(directory, 'requests.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).map(value => new URL(value, 'https://fixture.invalid'))
-    assert.ok(requests.some(url => url.searchParams.get('since') === new Date(week.start).toISOString()))
-    assert.ok(requests.some(url => url.searchParams.get('until') === new Date(week.end - 1).toISOString()))
+    assert.ok(requests.some(url => Date.parse(url.searchParams.get('since')) < week.start), 'one shared window covers narrower ranges')
+    assert.ok(requests.some(url => Date.parse(url.searchParams.get('until')) <= Date.now()))
   } finally { await collector.close(); rmSync(directory, { recursive: true, force: true }) }
 })
 
@@ -108,7 +108,7 @@ test('all repositories remain visible and recent commits reorder cached results 
   const collector = new GitCollector(resolveConfig({ github: { command, cacheSeconds: 60 } }).github)
   async function settled() {
     let value = collector.snapshot(range, null)
-    for (let i = 0; value.status === 'loading' && i < 300; i++) { await setTimeout(20); value = collector.snapshot(range, null) }
+    for (let i = 0; (value.status === 'loading' || value.refreshing) && i < 300; i++) { await setTimeout(20); value = collector.snapshot(range, null) }
     assert.equal(value.status, 'partial')
     return value
   }
@@ -125,6 +125,47 @@ test('all repositories remain visible and recent commits reorder cached results 
     assert.deepEqual(refreshed.repositories.slice(0, 2), ['owner/active', 'owner/second'])
     assert.equal(refreshed.repositoryStats[0].lastCommitAt, now + 60000)
     assert.equal(refreshed.repositoryStats[0].commits, 2)
+  } finally { await collector.close(); rmSync(directory, { recursive: true, force: true }) }
+})
+
+test('range switches reuse the archive and only pushed repositories are rescanned', { timeout: 15000 }, async context => {
+  const directory = mkdtempSync(join(tmpdir(), 'dsh-github-archive-'))
+  const now = Date.parse('2026-10-22T12:00:00Z')
+  context.mock.timers.enable({ apis: ['Date'], now })
+  const week = usageRange(new URLSearchParams('days=7'), now, 'UTC', 366)
+  const command = join(directory, 'gh.mjs')
+  copyFileSync(join(import.meta.dirname, 'fixtures', 'gh.mjs'), command); chmodSync(command, 0o755)
+  const scenario = { repositories: ['owner/a', 'owner/b'], pushedAt: { 'owner/a': 'p1', 'owner/b': 'p1' },
+    commits: [], repoCommits: {
+      'owner/a': [{ sha: 'a1', date: new Date(now - 1000).toISOString(), parents: 1, additions: 10, deletions: 1 }],
+      'owner/b': [{ sha: 'b1', date: new Date(now - 2000).toISOString(), parents: 1, additions: 20, deletions: 2 }],
+    } }
+  writeFileSync(join(directory, 'scenario.json'), JSON.stringify(scenario))
+  const collector = new GitCollector(resolveConfig({ github: { command, cacheSeconds: 60 } }).github)
+  async function settled() {
+    let value = collector.snapshot(week, null)
+    for (let i = 0; (value.status === 'loading' || value.refreshing) && i < 300; i++) { await setTimeout(20); value = collector.snapshot(week, null) }
+    assert.notEqual(value.updatedAt, null)
+    return value
+  }
+  const requests = () => readFileSync(join(directory, 'requests.jsonl'), 'utf8').trim().split('\n').map(JSON.parse)
+  try {
+    const first = await settled()
+    assert.equal(first.additions, 30)
+    const before = requests()
+    assert.equal(collector.snapshot(usageRange(new URLSearchParams(), now, 'UTC', 366), null).additions, 30)
+    assert.deepEqual(requests(), before, 'a narrower interval must not trigger another scan')
+    scenario.repoCommits['owner/b'].push({ sha: 'b2', date: new Date(now + 60000).toISOString(), parents: 1, additions: 3, deletions: 0 })
+    scenario.pushedAt['owner/b'] = 'p2'
+    writeFileSync(join(directory, 'scenario.json'), JSON.stringify(scenario))
+    context.mock.timers.tick(61000)
+    const refreshed = await settled()
+    assert.equal(refreshed.additions, 33)
+    const after = requests()
+    const aCommits = after.filter(url => url.startsWith('repos/owner/a/commits')).length
+    const aBefore = before.filter(url => url.startsWith('repos/owner/a/commits')).length
+    assert.equal(aCommits, aBefore, 'unchanged pushed_at must skip that repository')
+    assert.ok(after.filter(url => url.startsWith('repos/owner/b/commits')).length > 1)
   } finally { await collector.close(); rmSync(directory, { recursive: true, force: true }) }
 })
 

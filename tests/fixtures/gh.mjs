@@ -19,7 +19,7 @@ if (url.pathname === '/user') {
 }
 else if (url.pathname === '/user/repos') {
   if (url.searchParams.get('affiliation') !== 'owner') throw new Error('Owner affiliation is required')
-  result = paginate(scenario.repositories.map(name => ({ full_name: name })))
+  result = paginate(scenario.repositories.map(name => ({ full_name: name, pushed_at: scenario.pushedAt?.[name] ?? null })))
 } else if (url.pathname === '/repos/owner/broken/branches') {
   process.stderr.write('fixture: repository denied\n')
   process.exit(1)

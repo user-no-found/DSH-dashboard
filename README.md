@@ -136,3 +136,5 @@ CyberStrikeAI、记忆插件等使用 FnDSH 模型时产生的数字账本也纳
 用量记录按调用持久保留：会话日志删除后，已消耗的 Token 仍保留在用量缓存中并继续计入历史区间；失去文件的辅助账本也不会回退总量。缓存仍受 `maxCachedUsageRecords` 上限约束。
 
 历史补录：在缓存目录放置 `usage-restore.json`（与 `usage.json` 相同的数字格式），插件启动时会合并其中的记录；文件可保留，按 `session/key` 幂等去重。
+
+GitHub 采集改为共享日归档：首次按 `maxDays` 扫描一次，所有区间只读归档；刷新时用 `user/repos.pushed_at` 跳过未推送仓库，变化的仓库重读归档窗口并替换对应日行。归档按天持久化，区间切换不再发 GitHub 请求；force-push 会通过最近一次仓库重扫修正窗口内数据，窗口外保留快照。
