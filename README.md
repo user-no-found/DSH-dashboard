@@ -132,3 +132,5 @@ CyberStrikeAI、记忆插件等使用 FnDSH 模型时产生的数字账本也纳
 顶部中央时钟每秒更新，并按后台时间校准；初次打开、页面恢复及每 5 分钟重新校时，不触发每秒资源采样。`GET api/fndsh-time` 通过宿主已认证连接返回服务器 epoch 毫秒、`Asia/Shanghai` 和 UTC+8 偏移，响应不缓存；接口独立于资源/GitHub/用量收集。公共函数与协议见 `@fndsh/time`，随独立构建生成 `lib/shared/time.js`，运行时无相邻源码依赖。
 
 模型用量按 `provider/model` 区分渠道，图例、悬浮提示和模型列表都会显示提供方；`deepseek-v4.1-flash` / `deepseek-v4.1-pro` 复用 DeepSeek 官方参考价，自定义路由不再显示“暂不可估”。
+
+用量记录按调用持久保留：会话日志删除后，已消耗的 Token 仍保留在用量缓存中并继续计入历史区间；失去文件的辅助账本也不会回退总量。缓存仍受 `maxCachedUsageRecords` 上限约束。

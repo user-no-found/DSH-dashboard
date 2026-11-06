@@ -87,6 +87,21 @@ test('persistent-session collection closes read handles, reuses revisions and sc
     assert.equal(closed, 1)
   } finally { await collector.close() }
 })
+test('usage already consumed by a deleted session remains in totals', async () => {
+  let sessions = [{ header: { id: 's1' }, revision: 'r1' }]
+  const events = [message(0, now)]
+  const persistence = {
+    list: async () => sessions,
+    open: async () => ({ inheritedEventCount: 0, read: async () => ({ events }), close: async () => {} }),
+  }
+  const collector = new UsageCollector(persistence, [], 0)
+  try {
+    assert.equal((await collector.snapshot(range)).total, 180)
+    sessions = []
+    assert.equal((await collector.snapshot(range)).total, 180)
+  } finally { await collector.close() }
+})
+
 test('invalid deployment values fail at configuration load', () => {
   assert.equal(resolveConfig({ timezone: 'system' }).timezone, 'Asia/Shanghai')
   assert.throws(() => resolveConfig({ github: { concurrency: 0 } }), /concurrency/)

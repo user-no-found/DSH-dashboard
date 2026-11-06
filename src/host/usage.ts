@@ -50,7 +50,7 @@ export function aggregateUsage(records: readonly UsageRecord[], range: UsageRang
     models: [...models.values()].sort((a, b) => b.total - a.total) }
 }
 
-interface ReadResult { records: UsageRecord[]; unreportedTimes: number[]; failedSessions: number }
+interface ReadResult { records: UsageRecord[]; unreportedTimes: number[]; failedSessions: number; activeSessions: string[] }
 export interface UsageLimits { maxRecords?: number; readTimeoutMilliseconds?: number }
 const DEFAULT_MAX_RECORDS = 200000
 const DEFAULT_READ_TIMEOUT = 120000
@@ -111,7 +111,6 @@ export class UsageCollector {
     let failedSessions = 0
     const active = new Set<string>(sessions.map(session => session.header.id))
     for (const id of this.cache.keys()) if (!active.has(id)) this.cache.delete(id)
-    for (const id of this.sessionRecords.keys()) if (!active.has(id.slice(0, id.indexOf('\u0000')))) this.sessionRecords.delete(id)
     for (const session of sessions) {
       signal.throwIfAborted()
       const cached = this.cache.get(session.header.id)
@@ -134,7 +133,7 @@ export class UsageCollector {
         else records.push(...this.previous?.records.filter(row => row.session === session.header.id) ?? [])
       }
     }
-    return { records, unreportedTimes, failedSessions }
+    return { records, unreportedTimes, failedSessions, activeSessions: [...active] }
   }
   private render(range: UsageRange): UsageSnapshot {
     const data = this.previous
@@ -186,11 +185,23 @@ export class UsageCollector {
       const extra = await this.auxiliary.read(range, this.abort.signal)
       const value = this.sessionData
       if (!value) throw new Error('会话数据尚未就绪')
+      const current = new Map<string, UsageRecord>()
+      for (const record of value.records) current.set(`${record.session}\u0000${record.key}`, record)
+      for (const record of extra.records) current.set(`${record.session}\u0000${record.key}`, record)
+      const active = new Set(value.activeSessions)
+      const merged = new Map<string, UsageRecord>()
+      // Retain usage already consumed by Sessions whose logs were deleted, and by vanished auxiliary ledgers.
+      for (const record of this.previous?.records ?? []) {
+        const key = `${record.session}\u0000${record.key}`
+        if (current.has(key)) continue
+        if (record.key.startsWith('plugin:') || !active.has(record.session)) merged.set(key, record)
+      }
+      for (const [key, record] of current) merged.set(key, record)
       this.sessionRecords.clear(); this.ledgerRecords.clear()
-      for (const record of value.records) this.sessionRecords.set(`${record.session}\u0000${record.key}`, record)
-      for (const record of extra.records) this.ledgerRecords.set(record.key, record)
+      for (const record of merged.values()) this.index(record)
       this.trim()
-      const unreportedTimes = [...value.unreportedTimes, ...extra.unreportedTimes].sort((a, b) => b - a).slice(0, MAX_UNREPORTED)
+      const unreportedTimes = [...new Set([...(this.previous?.unreportedTimes ?? []), ...value.unreportedTimes,
+        ...extra.unreportedTimes])].sort((a, b) => b - a).slice(0, MAX_UNREPORTED)
       const now = Date.now()
       this.previous = { records: [...this.sessionRecords.values(), ...this.ledgerRecords.values()], unreportedTimes,
         failedSessions: value.failedSessions, unreadableLedgerLines: extra.failedLines, unreadableLedgerFiles: extra.failedFiles,
