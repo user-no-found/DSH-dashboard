@@ -1,6 +1,6 @@
 {
   "name": "@fndsh/dsh-dashboard",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "FnDSH 主机资源、GitHub 仓库代码变更与全会话 Token 用量面板",
   "type": "module",
   "engines": {

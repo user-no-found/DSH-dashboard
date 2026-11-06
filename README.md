@@ -134,3 +134,5 @@ CyberStrikeAI、记忆插件等使用 FnDSH 模型时产生的数字账本也纳
 模型用量按 `provider/model` 区分渠道，图例、悬浮提示和模型列表都会显示提供方；`deepseek-v4.1-flash` / `deepseek-v4.1-pro` 复用 DeepSeek 官方参考价，自定义路由不再显示“暂不可估”。
 
 用量记录按调用持久保留：会话日志删除后，已消耗的 Token 仍保留在用量缓存中并继续计入历史区间；失去文件的辅助账本也不会回退总量。缓存仍受 `maxCachedUsageRecords` 上限约束。
+
+历史补录：在缓存目录放置 `usage-restore.json`（与 `usage.json` 相同的数字格式），插件启动时会合并其中的记录；文件可保留，按 `session/key` 幂等去重。

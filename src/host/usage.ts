@@ -1,5 +1,7 @@
 /** Aggregate persistent sessions without copying their conversation content. */
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
+import { readFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import type { SessionPersistence } from '@deepseek-ai/dsh-session-persistence'
 import type { Price } from '../config.js'
 import type { UsageRange, ModelUsage, UsageRecord, UsageSnapshot } from '../shared/contracts.js'
@@ -81,9 +83,11 @@ export class UsageCollector {
   private cached = false
   private truncated = false
   private failure: string | null = null
+  private readonly restorePath?: string
   constructor(private readonly persistence: SessionPersistence, private readonly prices: readonly Price[], private readonly ttlSeconds: number,
     auxiliaryDirectories: readonly string[] = [], cacheFile?: string, limits: UsageLimits = {}) {
     this.disk = new NumericCache(cacheFile); this.auxiliary = new AuxiliaryUsageCache(auxiliaryDirectories)
+    this.restorePath = cacheFile === undefined ? undefined : join(dirname(cacheFile), 'usage-restore.json')
     this.maxRecords = limits.maxRecords ?? DEFAULT_MAX_RECORDS
     this.readTimeout = limits.readTimeoutMilliseconds ?? DEFAULT_READ_TIMEOUT
   }
@@ -94,6 +98,25 @@ export class UsageCollector {
       this.migrated = true
       for (const record of saved.records) this.index(record)
       this.trim()
+    }
+    const restored = await this.restore()
+    if (restored) {
+      for (const record of restored) this.index(record)
+      this.trim()
+      this.migrated = true
+      this.publish()
+      this.disk.save({ version: 2, ...this.previous! })
+    }
+  }
+  /** One-time numeric import escape hatch for records lost before the ledger existed. */
+  private async restore(): Promise<UsageRecord[] | undefined> {
+    if (this.restorePath === undefined) return undefined
+    try {
+      const value = parseUsageHistory(JSON.parse(await readFile(this.restorePath, 'utf8')))
+      return value.records
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') process.emitWarning('面板恢复数据不可读，已跳过。')
+      return undefined
     }
   }
   private index(record: UsageRecord): void {
