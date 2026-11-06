@@ -59,8 +59,8 @@ add(['gemini-2.5-pro'], 'Gemini Standard 文本 API', gemini, { input: 1.25, out
 add(['gemini-2.5-flash'], 'Gemini Standard 文本 API', gemini, { input: .3, output: 2.5, cacheRead: .03, cacheWrite: null },
   { notes: ['付费层文本价；不含音频差价、按小时缓存存储、图像生成、搜索和免费额度。'] })
 for (const [models, input, output, read] of [
-  [['deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp'], .15, .6, .003],
-  [['deepseek-v4-pro'], .66, 1.98, .022],
+  [['deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4.1-flash', 'deepseek-v4-flash-vision-exp'], .15, .6, .003],
+  [['deepseek-v4-pro', 'deepseek-v4.1-pro'], .66, 1.98, .022],
 ] as const) add([...models], 'DeepSeek API 峰谷价', deepseek, { input, output, cacheRead: read, cacheWrite: input },
   { upper: { input: input * 2, output: output * 2, cacheRead: read * 2, cacheWrite: input * 2 },
     notes: ['显示官方谷价至峰价区间；峰谷受 UTC 时段、中国节假日影响。缓存写入按未命中输入计。'] })

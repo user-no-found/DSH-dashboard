@@ -271,3 +271,7 @@
   margin-bottom: 18px;
   font-size: 11px;
 }
+.fd-channel{color:var(--fd-muted);font-size:10px;font-weight:400;margin-left:6px;letter-spacing:0}
+.fd-model > div > span{display:flex;align-items:baseline;gap:2px;flex-wrap:wrap}
+.fd-tooltip .fd-channel{margin-left:4px;font-style:normal}
+.fd-legend .fd-channel{display:inline;margin-left:4px}

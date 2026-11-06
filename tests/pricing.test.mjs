@@ -22,6 +22,7 @@ test('official model IDs work behind custom routes, carry sources, and keep USD 
   assert.equal(officialPrice('gpt-5.6-terra').reference.rates.output, 12)
   assert.equal(officialPrice('gpt-5.6-luna').reference.credits.input, 5)
   assert.equal(officialPrice('gpt-5.3-codex').reference.rates.cacheRead, .175)
+  assert.equal(officialPrice('deepseek-v4.1-flash').reference.rates.input, .15)
 })
 test('profile prices override the official reference only for the exact provider/model', () => {
   const result = aggregateUsage([record()], range, now, [{ provider: 'custom-route', model: 'gpt-6.1-sol', input: 1, output: 2, cacheRead: .1, cacheWrite: .5 }])
