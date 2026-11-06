@@ -10,6 +10,8 @@ import { emptyGitArchive, parseGitArchive, replaceRepoDays, aggregateGitArchive,
 
 export type { GitAggregate, GitTotals, RepositoryTotals } from './git-archive.js'
 const execute = promisify(execFile)
+/** The UI's largest preset; a wider archive would make the first sync needlessly expensive. */
+const WINDOW_DAYS = 90
 const object = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid GitHub object')
   return Object.fromEntries(Object.entries(value))
@@ -183,7 +185,7 @@ export class GitCollector {
     this.pending = task
   }
   private async refresh(): Promise<void> {
-    const now = Date.now(), windowStart = now - this.config.maxDays * 86400000
+    const now = Date.now(), windowStart = now - Math.min(this.config.maxDays, WINDOW_DAYS) * 86400000
     const deadline = now + this.config.scanDeadlineSeconds * 1000
     this.truncated = false
     const identity = object(await this.api('user', '{login:.login,id:.id}')), account = string(identity.login)

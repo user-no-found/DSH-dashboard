@@ -137,4 +137,4 @@ CyberStrikeAI、记忆插件等使用 FnDSH 模型时产生的数字账本也纳
 
 历史补录：在缓存目录放置 `usage-restore.json`（与 `usage.json` 相同的数字格式），插件启动时会合并其中的记录；文件可保留，按 `session/key` 幂等去重。
 
-GitHub 采集改为共享日归档：首次按 `maxDays` 扫描一次，所有区间只读归档；刷新时用 `user/repos.pushed_at` 跳过未推送仓库，变化的仓库重读归档窗口并替换对应日行。归档按天持久化，区间切换不再发 GitHub 请求；force-push 会通过最近一次仓库重扫修正窗口内数据，窗口外保留快照。
+GitHub 采集改为共享日归档：首次按最近 90 天（或更小的 `maxDays`）扫描一次，所有区间只读归档；刷新时用 `user/repos.pushed_at` 跳过未推送仓库，变化的仓库重读归档窗口并替换对应日行。归档按天持久化，区间切换不再发 GitHub 请求；force-push 会通过最近一次仓库重扫修正窗口内数据，窗口外保留快照。
