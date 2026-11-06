@@ -17,8 +17,11 @@ function message(seq, time = now, overrides = {}) {
 
 test('civil days honor zone boundaries and DST duration', () => {
   assert.equal(dayAt(now, 'Asia/Shanghai').start, Date.parse('2026-10-21T16:00:00Z'))
-  assert.equal(dayAt(Date.parse('2026-03-08T17:00:00Z'), 'America/New_York').hours.length, 23)
-  assert.equal(dayAt(Date.parse('2026-11-01T17:00:00Z'), 'America/New_York').hours.length, 25)
+  const spring = dayAt(Date.parse('2026-03-08T17:00:00Z'), 'America/New_York')
+  const autumn = dayAt(Date.parse('2026-11-01T17:00:00Z'), 'America/New_York')
+  assert.equal((spring.end - spring.start) / 3600000, 23)
+  assert.equal((autumn.end - autumn.start) / 3600000, 25)
+  assert.equal(spring.key, '2026-03-08')
 })
 test('same-attempt final samples replace previous samples and inherited events are excluded', () => {
   const fold = usageRecords('s', [message(0), message(1), message(2, now, { usage: { ...usage, outputTokens: 40, totalTokens: 200 } })], 1)
@@ -90,6 +93,39 @@ test('invalid deployment values fail at configuration load', () => {
   assert.throws(() => resolveConfig({ prices: [{ model: 'm' }] }), /provider/)
   assert.throws(() => resolveConfig({ maxUsageDays: 0 }), /maxUsageDays/)
   assert.throws(() => resolveConfig({ maxUsageDays: 1.5 }), /maxUsageDays/)
+  assert.throws(() => resolveConfig({ unknownOption: 1 }), /不支持的配置项/)
+  assert.throws(() => resolveConfig({ github: { unknownOption: 1 } }), /不支持的配置项/)
+  assert.throws(() => resolveConfig({ gpu: { unknownOption: 1 } }), /不支持的配置项/)
+  assert.throws(() => resolveConfig({ github: { maxBranches: 0 } }), /maxBranches/)
+  assert.equal(resolveConfig({ maxCachedUsageRecords: 5000 }).maxCachedUsageRecords, 5000)
+})
+test('compaction summaries count their own settled model usage exactly once', () => {
+  const compaction = (seq, id, usage) => ({ type: 'compaction/summary', seq, time: now,
+    data: { compactionId: id, provider: 'compact-provider', model: 'compact-model', shadowedTokenCount: 10, usage } })
+  const compactUsage = { inputTokens: 40, outputTokens: 10, cacheReadTokens: 20, cacheWriteTokens: 0, totalTokens: 70 }
+  const events = [message(0), compaction(1, 'c1', compactUsage), compaction(2, 'c1', compactUsage)]
+  const records = usageRecords('s', events, 0).records
+  assert.equal(records.length, 2, 'a replayed compaction id is not counted twice')
+  const compact = records.find(record => record.key === 'compaction:c1')
+  assert.equal(compact.provider, 'compact-provider')
+  assert.equal(compact.total, 70)
+  const result = aggregateUsage(records, range, now, [])
+  assert.equal(result.calls, 2)
+  assert.equal(result.total, 250)
+})
+test('compaction summaries without reported usage become unreported calls rather than failures', () => {
+  const events = [message(0), { type: 'compaction/summary', seq: 1, time: now,
+    data: { compactionId: 'c2', provider: 'compact-provider', model: 'compact-model', shadowedTokenCount: 10 } }]
+  const fold = usageRecords('s', events, 0)
+  assert.equal(fold.records.length, 1)
+  assert.equal(fold.unreportedTimes.length, 1)
+})
+test('every auxiliary dispatch record is unreported without an explicit host list', () => {
+  const events = [message(0), { type: 'session/title-llm-request', seq: 1, time: now, data: {} },
+    { type: 'web/deepseek-search-llm-request', seq: 2, time: now, data: {} }]
+  assert.equal(usageRecords('s', events, 0).unreportedTimes.length, 2)
+  assert.equal(usageRecords('s', events, 2).unreportedTimes.length, 1, 'seq 2 is still a current event')
+  assert.equal(usageRecords('s', events, 3).unreportedTimes.length, 0)
 })
 test('auxiliary title dispatches without durable usage make totals explicitly incomplete', async () => {
   const events = [message(0), { type: 'session/title-llm-request', seq: 1, time: now, data: {} }]

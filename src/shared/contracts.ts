@@ -1,7 +1,6 @@
 /** Detached numeric snapshots shared by the authenticated API and dashboard renderer. */
 export interface Day {
   key: string; zone: string; start: number; end: number
-  hours: { time: number; label: string }[]
 }
 export type DataStatus = 'loading' | 'ready' | 'partial' | 'unavailable'
 export interface Health { status: DataStatus; updatedAt: number | null; message: string | null; refreshing?: boolean; cached?: boolean }
@@ -49,7 +48,8 @@ export interface PricingReference {
   rates: Rates; notes: string[]; credits: Omit<Rates, 'cacheWrite'> | null; creditsSource: string | null
 }
 export interface UsageSnapshot extends Health {
-  sessions: number; failedSessions: number; unreportedCalls: number
+  sessions: number; failedSessions: number; unreadableLedgerLines: number; unreadableLedgerFiles: number
+  truncated: boolean; unreportedCalls: number
   calls: number; input: number; output: number; total: number; exact: boolean
   cacheHitPercent: number | null; cost: number | null; currency: string
   costMax: number | null; pricedCalls: number; costPartial: boolean

@@ -1,5 +1,5 @@
 /** Resource cards display only measurements reported by the FnDSH Host. */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ResourceSnapshot } from '../shared/contracts.js'
 import { Icon, type IconName } from './icons.js'
 import { bytes, percent } from './format.js'
@@ -17,6 +17,10 @@ function Card({ title, icon, tone, value, subtitle, left, right, progress }: {
 export function ResourceCards({ data }: { data: ResourceSnapshot | null }) {
   const [mount, setMount] = useState('all')
   const selected = data?.disks.find(disk => disk.mount === mount)
+  // Drop a selection whose volume disappeared instead of silently keeping a stale mount.
+  useEffect(() => {
+    if (mount !== 'all' && data && !data.disks.some(disk => disk.mount === mount)) setMount('all')
+  }, [data, mount])
   const disk = selected ?? data?.storage
   const gpu = data?.gpu[0]
   return <div className="fd-resource-grid">

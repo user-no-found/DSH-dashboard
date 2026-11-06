@@ -7,7 +7,8 @@ import { UsageAccumulator } from './usage-fold.js'
 import { estimate, priceFor } from './pricing.js'
 import { AuxiliaryUsageCache } from './auxiliary-usage.js'
 import { NumericCache } from './numeric-cache.js'
-import { parseUsageHistory } from './usage-cache.js'
+import { parseUsageHistory, type UsageHistory } from './usage-cache.js'
+import { withDeadline } from './timeout.js'
 
 /** Build interval totals and model series; an unpriced call does not erase priced calls. */
 export function aggregateUsage(records: readonly UsageRecord[], range: UsageRange, now: number, prices: readonly Price[]): UsageSnapshot {
@@ -40,7 +41,8 @@ export function aggregateUsage(records: readonly UsageRecord[], range: UsageRang
   }
   const minutes = Math.max(1, (Math.min(now, range.end) - range.start) / 60000)
   return { status: 'ready', updatedAt: now, message: null, sessions: new Set(selected.map(record => record.session)).size,
-    failedSessions: 0, unreportedCalls: 0, calls: selected.length, input, output, total, exact,
+    failedSessions: 0, unreadableLedgerLines: 0, unreadableLedgerFiles: 0, truncated: false, unreportedCalls: 0,
+    calls: selected.length, input, output, total, exact,
     cacheHitPercent: selected.length && exact && knownCache && input > 0 ? cacheRead / input * 100 : null,
     cost: pricedCalls || !selected.length ? amount : null, costMax: pricedCalls || !selected.length ? maximum : null,
     pricedCalls, costPartial: pricedCalls < selected.length || amount !== maximum,
@@ -48,7 +50,14 @@ export function aggregateUsage(records: readonly UsageRecord[], range: UsageRang
     models: [...models.values()].sort((a, b) => b.total - a.total) }
 }
 
-interface ReadResult { records: UsageRecord[]; unreportedTimes: number[]; failed: number }
+interface ReadResult { records: UsageRecord[]; unreportedTimes: number[]; failedSessions: number }
+export interface UsageLimits { maxRecords?: number; readTimeoutMilliseconds?: number }
+const DEFAULT_MAX_RECORDS = 200000
+const DEFAULT_READ_TIMEOUT = 120000
+const MAX_UNREPORTED = 10000
+const MAX_VIEWS = 16
+const SAVE_INTERVAL = 5000
+const ledgerKey = (record: UsageRecord): boolean => record.key.startsWith('plugin:') && record.session.startsWith('plugin:')
 /** Reuse append-only session tails and serve last-good numeric snapshots while refreshing. */
 export class UsageCollector {
   private readonly abort = new AbortController()
@@ -56,70 +65,104 @@ export class UsageCollector {
   private readonly views = new Map<string, { expires: number; pending?: Promise<UsageSnapshot> }>()
   private readonly disk: NumericCache
   private readonly auxiliary: AuxiliaryUsageCache
+  private readonly maxRecords: number
+  private readonly readTimeout: number
+  private readonly sessionRecords = new Map<string, UsageRecord>()
+  private readonly ledgerRecords = new Map<string, UsageRecord>()
   private expires = 0
   private pending: Promise<ReadResult> | undefined
-  private previous: ReadResult | undefined
+  private previous: UsageHistory | undefined
   private sessionData: ReadResult | undefined
+  private savedSession: ReadResult | undefined
+  private savedAt = 0
   private updatedAt: number | null = null
   private cached = false
+  private truncated = false
   private failure: string | null = null
   constructor(private readonly persistence: SessionPersistence, private readonly prices: readonly Price[], private readonly ttlSeconds: number,
-    auxiliaryDirectories: readonly string[] = [], cacheFile?: string) {
+    auxiliaryDirectories: readonly string[] = [], cacheFile?: string, limits: UsageLimits = {}) {
     this.disk = new NumericCache(cacheFile); this.auxiliary = new AuxiliaryUsageCache(auxiliaryDirectories)
+    this.maxRecords = limits.maxRecords ?? DEFAULT_MAX_RECORDS
+    this.readTimeout = limits.readTimeoutMilliseconds ?? DEFAULT_READ_TIMEOUT
   }
   async open(): Promise<void> {
     const saved = await this.disk.read(parseUsageHistory)
-    if (saved) { this.previous = saved; this.updatedAt = saved.updatedAt; this.cached = true }
+    if (saved) {
+      this.previous = saved; this.updatedAt = saved.updatedAt; this.cached = true; this.truncated = saved.truncated
+      for (const record of saved.records) this.index(record)
+      this.trim()
+    }
   }
-  private async read(): Promise<ReadResult> {
-    const sessions = await this.persistence.list({ signal: this.abort.signal })
+  private index(record: UsageRecord): void {
+    if (ledgerKey(record)) this.ledgerRecords.set(record.key, record)
+    else this.sessionRecords.set(`${record.session}\u0000${record.key}`, record)
+  }
+  /** Keep the persisted ledger bounded by dropping the oldest calls and reporting the truncation. */
+  private trim(): void {
+    if (this.sessionRecords.size + this.ledgerRecords.size <= this.maxRecords) return
+    const merged = [...this.sessionRecords.values(), ...this.ledgerRecords.values()].sort((a, b) => b.time - a.time)
+    this.sessionRecords.clear(); this.ledgerRecords.clear()
+    for (const record of merged.slice(0, this.maxRecords)) this.index(record)
+    this.truncated = true
+  }
+  private async read(signal: AbortSignal): Promise<ReadResult> {
+    const sessions = await this.persistence.list({ signal })
     const records: UsageRecord[] = [], unreportedTimes: number[] = []
-    let failed = 0
+    let failedSessions = 0
     const active = new Set<string>(sessions.map(session => session.header.id))
     for (const id of this.cache.keys()) if (!active.has(id)) this.cache.delete(id)
+    for (const id of this.sessionRecords.keys()) if (!active.has(id.slice(0, id.indexOf('\u0000')))) this.sessionRecords.delete(id)
     for (const session of sessions) {
-      this.abort.signal.throwIfAborted()
+      signal.throwIfAborted()
       const cached = this.cache.get(session.header.id)
       try {
         if (cached?.revision === session.revision) {
           const fold = cached.fold.snapshot(); records.push(...fold.records); unreportedTimes.push(...fold.unreportedTimes); continue
         }
-        const handle = await this.persistence.open(session.header.id, 'read', { signal: this.abort.signal })
+        const handle = await this.persistence.open(session.header.id, 'read', { signal })
         try {
           const fold = cached?.fold.inherited === handle.inheritedEventCount ? cached.fold : new UsageAccumulator(session.header.id, handle.inheritedEventCount)
-          const result = await handle.read(fold.nextSeq, undefined, { signal: this.abort.signal })
+          const result = await handle.read(fold.nextSeq, undefined, { signal })
           fold.append(result.events)
           this.cache.set(session.header.id, { revision: session.revision, fold })
           const value = fold.snapshot(); records.push(...value.records); unreportedTimes.push(...value.unreportedTimes)
         } finally { await handle.close() }
       } catch (error) {
-        if (this.abort.signal.aborted) throw error
-        failed++
+        if (signal.aborted) throw error
+        failedSessions++
         if (cached) { const value = cached.fold.snapshot(); records.push(...value.records); unreportedTimes.push(...value.unreportedTimes) }
         else records.push(...this.previous?.records.filter(row => row.session === session.header.id) ?? [])
       }
     }
-    return { records, failed, unreportedTimes }
+    return { records, unreportedTimes, failedSessions }
   }
   private render(range: UsageRange): UsageSnapshot {
     const data = this.previous
     const result = aggregateUsage(data?.records ?? [], range, Date.now(), this.prices)
     const unreported = data?.unreportedTimes.filter(time => rangeIndex(range, time) >= 0).length ?? 0
-    const failed = data?.failed ?? 0, partial = failed > 0 || unreported > 0 || !result.exact || !!this.failure
-    return { ...result, updatedAt: this.updatedAt, cached: this.cached, failedSessions: failed, unreportedCalls: unreported,
+    const failed = data?.failedSessions ?? 0, ledgerLines = data?.unreadableLedgerLines ?? 0, ledgerFiles = data?.unreadableLedgerFiles ?? 0
+    const truncated = !!data?.truncated
+    const incomplete = failed > 0 || ledgerLines > 0 || ledgerFiles > 0 || truncated || unreported > 0
+    const partial = incomplete || !result.exact || !!this.failure
+    return { ...result, updatedAt: this.updatedAt, cached: this.cached, failedSessions: failed,
+      unreadableLedgerLines: ledgerLines, unreadableLedgerFiles: ledgerFiles, truncated, unreportedCalls: unreported,
       status: !data ? 'loading' : partial ? 'partial' : 'ready', exact: !!data && result.exact && !partial,
-      cost: !data || !result.calls && (failed || unreported) ? null : result.cost,
-      costMax: !data || !result.calls && (failed || unreported) ? null : result.costMax,
+      cost: !data || !result.calls && incomplete ? null : result.cost,
+      costMax: !data || !result.calls && incomplete ? null : result.costMax,
       costPartial: !data || result.costPartial || partial,
       cacheHitPercent: partial ? null : result.cacheHitPercent,
       message: [this.failure, failed ? `${failed} 个会话暂不可读，保留可用统计` : '',
+        ledgerLines ? `${ledgerLines} 行账本不可读，未计入 Token` : '',
+        ledgerFiles ? `${ledgerFiles} 个账本文件暂不可读` : '',
+        truncated ? `超过 ${this.maxRecords} 条调用记录上限，仅保留最近部分` : '',
         unreported ? `${unreported} 次调用未报告有效用量，未计入 Token` : '',
         !result.exact ? '部分提供方缺少缓存或总量，当前显示已报告 Token 下界' : ''].filter(Boolean).join('；') || null }
   }
   /** Return immediately; each requested range owns one bounded background refresh. */
   view(range: UsageRange): UsageSnapshot {
     const held = this.views.get(range.key) ?? { expires: 0 }
-    this.views.set(range.key, held)
+    this.views.delete(range.key); this.views.set(range.key, held)
+    while (this.views.size > MAX_VIEWS) this.views.delete(this.views.keys().next().value!)
     if (!this.abort.signal.aborted && !held.pending && Date.now() >= held.expires) {
       const work = this.snapshot(range).finally(() => { held.expires = Date.now() + this.ttlSeconds * 1000; held.pending = undefined })
       held.pending = work
@@ -131,19 +174,37 @@ export class UsageCollector {
   async snapshot(range: UsageRange): Promise<UsageSnapshot> {
     try {
       if (!this.sessionData || Date.now() >= this.expires) {
-        this.pending ??= this.read().finally(() => { this.pending = undefined })
-        this.sessionData = await this.pending
+        if (!this.pending) {
+          const signal = AbortSignal.any([this.abort.signal, AbortSignal.timeout(this.readTimeout)])
+          this.pending = withDeadline(this.read(signal), this.readTimeout, '会话读取超时')
+            .then(value => { this.sessionData = value; return value })
+            .finally(() => { this.pending = undefined })
+        }
+        await this.pending
         this.expires = Date.now() + this.ttlSeconds * 1000
       }
-      const extra = await this.auxiliary.read(range, this.abort.signal), value = this.sessionData
-      this.previous = { records: [...value.records, ...extra.records], failed: value.failed + extra.failed,
-        unreportedTimes: [...value.unreportedTimes, ...extra.unreportedTimes] }
-      this.updatedAt = Date.now(); this.cached = false; this.failure = null
-      this.disk.save({ version: 1, ...this.previous, updatedAt: this.updatedAt })
+      const extra = await this.auxiliary.read(range, this.abort.signal)
+      const value = this.sessionData
+      if (!value) throw new Error('会话数据尚未就绪')
+      this.sessionRecords.clear(); this.ledgerRecords.clear()
+      for (const record of value.records) this.sessionRecords.set(`${record.session}\u0000${record.key}`, record)
+      for (const record of extra.records) this.ledgerRecords.set(record.key, record)
+      this.trim()
+      const unreportedTimes = [...value.unreportedTimes, ...extra.unreportedTimes].sort((a, b) => b - a).slice(0, MAX_UNREPORTED)
+      const now = Date.now()
+      this.previous = { records: [...this.sessionRecords.values(), ...this.ledgerRecords.values()], unreportedTimes,
+        failedSessions: value.failedSessions, unreadableLedgerLines: extra.failedLines, unreadableLedgerFiles: extra.failedFiles,
+        truncated: this.truncated, updatedAt: now }
+      this.updatedAt = now; this.cached = false; this.failure = null
+      // Persist on a fresh session read or periodically for appended ledger rows, never for every poll.
+      if (this.savedSession !== value || now - this.savedAt >= SAVE_INTERVAL) {
+        this.disk.save({ version: 2, ...this.previous })
+        this.savedAt = now; this.savedSession = value
+      }
       return this.render(range)
     } catch (error) {
       if (this.abort.signal.aborted) throw error
-      this.failure = '后台读取暂不可用，保留上次成功统计。'
+      this.failure = error instanceof Error && error.name === 'TimeoutError' ? '会话读取超时，保留上次成功统计。' : '后台读取暂不可用，保留上次成功统计。'
       const value = this.render(range)
       return { ...value, status: this.previous ? 'partial' : 'unavailable', cost: this.previous ? value.cost : null }
     }

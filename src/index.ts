@@ -8,6 +8,7 @@ import { usageRange } from './host/range.js'
 import { GitCollector } from './host/github.js'
 import { UsageCollector } from './host/usage.js'
 import { sampleResources } from './host/resources.js'
+import { withDeadline } from './host/timeout.js'
 import type { DashboardSnapshot, ResourceSnapshot } from './shared/contracts.js'
 import { release } from './shared/release.js'
 import { join } from 'node:path'
@@ -27,7 +28,8 @@ export async function apply(ctx: Context, input: unknown): Promise<void> {
   const profile = (ctx as Context & { profileContext?: { home: string } }).profileContext
   const directory = join(config.cacheDirectory, createHash('sha256').update(profile?.home ?? process.cwd()).digest('hex').slice(0, 24))
   const github = new GitCollector(config.github, (repository, error) => ctx.logger.warn(`dashboard: GitHub scan failed for ${repository}`, error), join(directory, 'github.json'))
-  const usage = new UsageCollector(ctx.sessionPersistence, config.prices, config.usageCacheSeconds, config.auxiliaryUsageDirectories, join(directory, 'usage.json'))
+  const usage = new UsageCollector(ctx.sessionPersistence, config.prices, config.usageCacheSeconds, config.auxiliaryUsageDirectories,
+    join(directory, 'usage.json'), { maxRecords: config.maxCachedUsageRecords, readTimeoutMilliseconds: config.usageReadTimeoutSeconds * 1000 })
   await Promise.all([github.open(), usage.open()])
   let resources: ResourceSnapshot | null = null, resourceExpires = 0
   let resourceTask: Promise<ResourceSnapshot | null> | undefined
@@ -51,7 +53,7 @@ export async function apply(ctx: Context, input: unknown): Promise<void> {
       }
       catch (error) { return Response.json({ error: error instanceof Error ? error.message : '日期范围无效' }, { status: 400 }) }
       if (!resourceTask && Date.now() >= resourceExpires) {
-        resourceTask = sampleResources(config.gpu).then(value => {
+        resourceTask = withDeadline(sampleResources(config.gpu), config.resourceTimeoutSeconds * 1000, '资源采样超时').then(value => {
           resources = value; resourceExpires = Date.now() + config.resourceCacheSeconds * 1000
           return value
         }).catch(error => {

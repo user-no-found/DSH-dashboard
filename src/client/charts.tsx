@@ -53,7 +53,7 @@ export function UsageChart({ range, models }: { range: UsageRange; models: reado
       {hover !== null && <line x1={48 + hover * step} x2={48 + hover * step} y1="24" y2="180" stroke="var(--fd-muted)" strokeDasharray="4 4" />}
     </svg>
       {!models.length && <span className="fd-chart-empty">所选区间暂无已报告模型用量</span>}
-      {hover !== null && models.length > 0 && <div className="fd-tooltip"><strong>{range.buckets[hover]?.label}</strong>{models.map((model, index) => <span key={`${model.provider}/${model.model}`}><i style={{ background: colors[index % colors.length] }} />{model.model}<b>{count(model.values[hover])}</b></span>)}</div>}
+      {hover !== null && shown.length > 0 && <div className="fd-tooltip"><strong>{range.buckets[hover]?.label}</strong>{shown.map(model => <span key={`${model.provider}/${model.model}`}><i style={{ background: colors[models.indexOf(model) % colors.length] }} />{model.model}<b>{count(model.values[hover])}</b></span>)}</div>}
     </div>
     <div className="fd-legend">{models.map((model, index) => {
       const key = `${model.provider}/${model.model}`

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { setTimeout } from 'node:timers/promises'
 import test from 'node:test'
 import { resolveConfig } from '../lib/config.js'
@@ -8,9 +9,7 @@ import { usageRange } from '../lib/host/range.js'
 import { GitCollector } from '../lib/host/github.js'
 
 test('gh collection paginates repos and commits, deduplicates branches and exposes partial failures', { timeout: 45000 }, async () => {
-  const cache = join(import.meta.dirname, '..', '.cache')
-  mkdirSync(cache, { recursive: true })
-  const directory = mkdtempSync(join(cache, 'github-test-'))
+  const directory = mkdtempSync(join(tmpdir(), 'dsh-github-test-'))
   const now = Date.parse('2026-10-22T12:00:00Z'), day = usageRange(new URLSearchParams(), now, 'UTC', 366)
   const commits = Array.from({ length: 101 }, (_, index) => ({ sha: `sha-${index}`, parents: index === 100 ? 2 : 1,
     date: new Date(now).toISOString(), additions: 3, deletions: 1 }))
@@ -55,7 +54,7 @@ test('gh collection paginates repos and commits, deduplicates branches and expos
 })
 
 test('queued date windows stay isolated, reuse repository filters, and include historical commits', { timeout: 15000 }, async () => {
-  const directory = mkdtempSync(join(import.meta.dirname, '..', '.cache', 'github-ranges-'))
+  const directory = mkdtempSync(join(tmpdir(), 'dsh-github-ranges-'))
   const now = Date.parse('2026-10-22T12:00:00Z')
   const today = usageRange(new URLSearchParams(), now, 'UTC', 366)
   const week = usageRange(new URLSearchParams('days=7'), now, 'UTC', 366)
@@ -94,7 +93,7 @@ test('queued date windows stay isolated, reuse repository filters, and include h
 })
 
 test('all repositories remain visible and recent commits reorder cached results after refresh', { timeout: 15000 }, async context => {
-  const directory = mkdtempSync(join(import.meta.dirname, '..', '.cache', 'github-order-'))
+  const directory = mkdtempSync(join(tmpdir(), 'dsh-github-order-'))
   const now = Date.parse('2026-10-22T12:00:00Z')
   context.mock.timers.enable({ apis: ['Date'], now })
   const range = usageRange(new URLSearchParams(), now, 'UTC', 366)
@@ -127,4 +126,47 @@ test('all repositories remain visible and recent commits reorder cached results 
     assert.equal(refreshed.repositoryStats[0].lastCommitAt, now + 60000)
     assert.equal(refreshed.repositoryStats[0].commits, 2)
   } finally { await collector.close(); rmSync(directory, { recursive: true, force: true }) }
+})
+
+test('branch, page and deadline caps stop a scan with an explicit partial state', { timeout: 20000 }, async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dsh-github-caps-'))
+  const now = Date.parse('2026-10-22T12:00:00Z')
+  const range = usageRange(new URLSearchParams(), now, 'UTC', 366)
+  const command = join(directory, 'gh.mjs')
+  copyFileSync(join(import.meta.dirname, 'fixtures', 'gh.mjs'), command); chmodSync(command, 0o755)
+  const scenario = value => writeFileSync(join(directory, 'scenario.json'), JSON.stringify(value))
+  async function settled(collector) {
+    let value = collector.snapshot(range, null)
+    for (let i = 0; value.updatedAt === null && i < 300; i++) { await setTimeout(20); value = collector.snapshot(range, null) }
+    assert.notEqual(value.updatedAt, null)
+    return value
+  }
+  try {
+    const commit = { sha: 'only', date: new Date(now).toISOString(), parents: 1, additions: 5, deletions: 1 }
+    scenario({ repositories: ['owner/active'], branches: { 'owner/active': ['main', 'b1', 'b2', 'b3', 'b4'] },
+      repoCommits: { 'owner/active': [commit] } })
+    const truncated = new GitCollector(resolveConfig({ github: { command, maxBranches: 2 } }).github)
+    try {
+      const value = await settled(truncated)
+      assert.equal(value.commits, 1)
+      assert.equal(value.status, 'partial')
+      assert.match(value.message, /分支超过 2 个/)
+    } finally { await truncated.close() }
+    const commits = Array.from({ length: 101 }, (_, index) => ({ sha: `sha-${index}`, date: new Date(now).toISOString(), parents: 1, additions: 1, deletions: 0 }))
+    scenario({ repositories: ['owner/active'], branches: { 'owner/active': ['main'] }, repoCommits: { 'owner/active': commits } })
+    const limited = new GitCollector(resolveConfig({ github: { command, maxPages: 1 } }).github)
+    try {
+      const value = await settled(limited)
+      assert.equal(value.status, 'unavailable')
+      assert.equal(value.commits, null)
+      assert.match(value.message, /未能完成刷新/)
+    } finally { await limited.close() }
+    scenario({ repositories: ['owner/active'], branches: { 'owner/active': ['main'] }, repoCommits: { 'owner/active': [commit] } })
+    const expired = new GitCollector({ ...resolveConfig({ github: { command } }).github, scanDeadlineSeconds: -1 })
+    try {
+      const value = await settled(expired)
+      assert.equal(value.status, 'unavailable')
+      assert.match(value.message, /同步失败/)
+    } finally { await expired.close() }
+  } finally { rmSync(directory, { recursive: true, force: true }) }
 })

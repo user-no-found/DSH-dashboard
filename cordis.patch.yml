@@ -5,6 +5,9 @@
         refreshSeconds: 3
         resourceCacheSeconds: 2
         usageCacheSeconds: 15
+        resourceTimeoutSeconds: 10
+        usageReadTimeoutSeconds: 120
+        maxCachedUsageRecords: 200000
         maxUsageDays: 366
         gpu:
           nvidiaCommand: nvidia-smi
@@ -17,4 +20,7 @@
           concurrency: 4
           maxDays: 366
           maxCachedCommits: 50000
+          maxBranches: 20
+          maxPages: 20
+          scanDeadlineSeconds: 120
         prices: []

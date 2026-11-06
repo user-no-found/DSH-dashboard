@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mkdtemp, mkdir, writeFile, readFile, appendFile, rm, copyFile, chmod, stat, rename } from 'node:fs/promises'
 import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
 import { UsageCollector } from '../lib/host/usage.js'
 import { AuxiliaryUsageCache } from '../lib/host/auxiliary-usage.js'
@@ -14,9 +15,7 @@ const message = (seq, total = 12, turn = 1, type = 'assistant/message') => ({ se
   stream: [{ type: 'chunk', chunk: { type: 'usage', usage: { inputTokens: total - 2, outputTokens: 2, totalTokens: total, cacheReadTokens: 0, cacheWriteTokens: 0 } } }], usage: { inputTokens: total - 2, outputTokens: 2, totalTokens: total, cacheReadTokens: 0, cacheWriteTokens: 0 },
   message: { source: { provider: 'fixture', model: 'synthetic-model' }, content: [{ type: 'text', text: 'private conversation must never be cached' }] } } })
 async function temporary(t) {
-  const root = join(import.meta.dirname, '..', '.cache')
-  await mkdir(root, { recursive: true })
-  const directory = await mkdtemp(join(root, 'fast-cache-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-dashboard-cache-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   return directory
 }
@@ -60,7 +59,7 @@ test('numeric ledger cache supports append, half lines, same-size rewrite, rotat
   assert.equal((await cache.read(range, abort.signal)).records.length, 1)
   await appendFile(path, second.slice(20) + '\n')
   const complete = await cache.read(range, abort.signal)
-  assert.equal(complete.records.length, 2); assert.equal(complete.failed, 0)
+  assert.equal(complete.records.length, 2); assert.equal(complete.failedLines, 0)
   assert.equal((await cache.read(range, abort.signal)).records.length, 2)
   await writeFile(path, JSON.stringify(row('new')) + '\n')
   assert.deepEqual((await cache.read(range, abort.signal)).records.map(row => row.key), ['plugin:new'])

@@ -24,7 +24,9 @@ else if (url.pathname === '/user/repos') {
   process.stderr.write('fixture: repository denied\n')
   process.exit(1)
 } else if (url.pathname.endsWith('/branches')) {
-  result = url.pathname.includes('/active/') || scenario.repoCommits?.[repository] ? [{ name: 'main' }, { name: 'feature/a' }] : []
+  const names = scenario.branches?.[repository]
+    ?? (url.pathname.includes('/active/') || scenario.repoCommits?.[repository] ? ['main', 'feature/a'] : [])
+  result = names.map(name => ({ name }))
 } else if (url.pathname.endsWith('/commits')) {
   if (!url.searchParams.get('since') || !url.searchParams.get('until')) throw new Error('Day bounds are required')
   const rows = commits.map(row => ({ sha: row.sha, parents: Array.from({ length: row.parents }, () => ({})),

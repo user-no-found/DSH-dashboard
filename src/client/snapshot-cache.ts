@@ -1,8 +1,9 @@
-/** Retain public dashboard views by profile URL, filters and range during plugin lifetime. */
+/** Retain public dashboard views by compiled contract, filters and range during plugin lifetime. */
 import type { DashboardSnapshot } from '../shared/contracts.js'
+import { release } from '../shared/release.js'
 const views = new Map<string, DashboardSnapshot>()
 function key(range: string, gitRange: string, repository: string): string {
-  return JSON.stringify([document.baseURI, range, gitRange, repository])
+  return JSON.stringify([release.build, range, gitRange, repository])
 }
 export function cachedSnapshot(range: string, gitRange: string, repository: string): DashboardSnapshot | null {
   return views.get(key(range, gitRange, repository)) ?? null

@@ -1,7 +1,7 @@
 /** Incrementally read numeric JSONL ledgers, preserving partial lines and detecting rotation. */
 import { open, readdir, stat } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
-import { basename, dirname, join } from 'node:path'
+import { basename, join } from 'node:path'
 import type { UsageRange, UsageRecord } from '../shared/contracts.js'
 const valid = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 interface FileState {
@@ -9,27 +9,38 @@ interface FileState {
   records: Map<string, UsageRecord>; missing: Map<string, number>
 }
 const digest = (value: Buffer) => createHash('sha256').update(value).digest('hex')
+export interface AuxiliaryRead { records: UsageRecord[]; unreportedTimes: number[]; failedLines: number; failedFiles: number }
 export class AuxiliaryUsageCache {
   private readonly files = new Map<string, FileState>()
   private queue: Promise<unknown> = Promise.resolve()
   constructor(private readonly directories: readonly string[]) {}
+  /** Ledger rows are numeric metadata only; unknown fields are ignored. */
   private line(state: FileState, text: string, directory: string): boolean {
     if (!text.trim()) return true
     if (text.length > 16384) return false
     let row
     try { row = JSON.parse(text) } catch { return false }
-    if (!row || typeof row.id !== 'string' || row.id.length > 256 || typeof row.provider !== 'string' || typeof row.model !== 'string' || !valid(row.time)) return false
-    if (state.records.has(row.id) || state.missing.has(row.id)) return true
-    const usage = row.usage
-    if (!usage || !valid(usage.inputTokens) || !valid(usage.outputTokens) || usage.cacheReadTokens != null && !valid(usage.cacheReadTokens)
-      || usage.cacheWriteTokens != null && !valid(usage.cacheWriteTokens)) { state.missing.set(row.id, row.time); return true }
-    const minimum = usage.inputTokens + usage.outputTokens + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0)
-    const total = usage.totalTokens ?? minimum
-    if (!valid(total) || total < minimum) { state.missing.set(row.id, row.time); return true }
-    state.records.set(row.id, { key: 'plugin:' + row.id, session: 'plugin:' + directory + ':' + String(row.session ?? 'unknown'), time: row.time,
-      provider: row.provider, model: row.model, input: usage.inputTokens, output: usage.outputTokens, total,
-      exact: valid(usage.totalTokens) || usage.cacheReadTokens !== undefined && usage.cacheWriteTokens !== undefined,
-      cacheRead: usage.cacheReadTokens ?? null, cacheWrite: usage.cacheWriteTokens ?? null })
+    if (!row || typeof row !== 'object') return false
+    const value = row as Record<string, unknown>
+    if (typeof value.id !== 'string' || value.id.length > 256 || typeof value.provider !== 'string' || typeof value.model !== 'string') return false
+    // Producers may report either the settled instant (`time`) or the start of the call.
+    const time = value.time ?? value.startedAt
+    if (!valid(time)) return false
+    if (state.records.has(value.id) || state.missing.has(value.id)) return true
+    const usage = value.usage
+    if (usage === null || usage === undefined) { state.missing.set(value.id, time); return true }
+    if (typeof usage !== 'object') return false
+    const amounts = usage as Record<string, unknown>
+    if (!valid(amounts.inputTokens) || !valid(amounts.outputTokens)
+      || amounts.cacheReadTokens != null && !valid(amounts.cacheReadTokens)
+      || amounts.cacheWriteTokens != null && !valid(amounts.cacheWriteTokens)) { state.missing.set(value.id, time); return true }
+    const minimum = amounts.inputTokens + amounts.outputTokens + (amounts.cacheReadTokens ?? 0) + (amounts.cacheWriteTokens ?? 0)
+    const total = amounts.totalTokens ?? minimum
+    if (!valid(total) || total < minimum) { state.missing.set(value.id, time); return true }
+    state.records.set(value.id, { key: 'plugin:' + value.id, session: 'plugin:' + directory + ':' + String(value.sessionId ?? value.session ?? 'unknown'),
+      time, provider: value.provider, model: value.model, input: amounts.inputTokens, output: amounts.outputTokens, total,
+      exact: valid(amounts.totalTokens) || amounts.cacheReadTokens !== undefined && amounts.cacheWriteTokens !== undefined,
+      cacheRead: amounts.cacheReadTokens ?? null, cacheWrite: amounts.cacheWriteTokens ?? null })
     return true
   }
   private async update(path: string, directory: string, signal: AbortSignal): Promise<void> {
@@ -67,40 +78,40 @@ export class AuxiliaryUsageCache {
       this.files.set(path, state)
     } finally { await file.close() }
   }
-  read(range: UsageRange, signal: AbortSignal): Promise<{ records: UsageRecord[]; unreportedTimes: number[]; failed: number }> {
+  read(range: UsageRange, signal: AbortSignal): Promise<AuxiliaryRead> {
     const work = this.queue.then(() => this.collect(range, signal))
     this.queue = work.catch(() => undefined)
     return work
   }
-  private async collect(range: UsageRange, signal: AbortSignal): Promise<{ records: UsageRecord[]; unreportedTimes: number[]; failed: number }> {
-    let failed = 0
+  private async collect(range: UsageRange, signal: AbortSignal): Promise<AuxiliaryRead> {
+    let failedFiles = 0
     const active = new Set<string>()
     for (const directory of new Set(this.directories)) {
       let names: string[]
       try { names = await readdir(directory) } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') failed++
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') failedFiles++
         continue
       }
       for (const name of names.filter(value => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(value))) {
         const path = join(directory, name); active.add(path)
         const start = Date.parse(name.slice(0, 10) + 'T00:00:00Z')
         if (start + 86400000 <= range.start || start >= range.end) continue
-        try { await this.update(path, directory, signal) } catch (error) { if (signal.aborted) throw error; failed++ }
+        try { await this.update(path, directory, signal) } catch (error) { if (signal.aborted) throw error; failedFiles++ }
       }
     }
     for (const path of this.files.keys()) if (!active.has(path)) this.files.delete(path)
     const records: UsageRecord[] = [], unreportedTimes: number[] = [], seen = new Set<string>()
+    let failedLines = 0
     for (const [path, state] of this.files) {
-      const directory = dirname(path), start = Date.parse(basename(path, '.jsonl') + 'T00:00:00Z')
-      const selected = start + 86400000 > range.start && start < range.end
-      if (selected) failed += state.failures
-      if (state.tail.length && !this.line(state, state.tail.toString('utf8'), directory) && selected) failed++
+      const start = Date.parse(basename(path, '.jsonl') + 'T00:00:00Z'), selected = start + 86400000 > range.start && start < range.end
+      if (selected) failedLines += state.failures
+      // A trailing fragment is expected during append; only complete bad lines are unreadable.
       for (const [id, row] of state.records) if (!seen.has(id)) { seen.add(id); records.push(row) }
       for (const [id, time] of state.missing) if (!seen.has(id)) { seen.add(id); unreportedTimes.push(time) }
     }
-    return { records, unreportedTimes, failed }
+    return { records, unreportedTimes, failedLines, failedFiles }
   }
 }
-export function auxiliaryUsage(directories: readonly string[], range: UsageRange, signal: AbortSignal) {
+export function auxiliaryUsage(directories: readonly string[], range: UsageRange, signal: AbortSignal): Promise<AuxiliaryRead> {
   return new AuxiliaryUsageCache(directories).read(range, signal)
 }
