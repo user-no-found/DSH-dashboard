@@ -1,4 +1,5 @@
 /** Aggregate persistent sessions without copying their conversation content. */
+import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import type { SessionPersistence } from '@deepseek-ai/dsh-session-persistence'
 import type { Price } from '../config.js'
 import type { UsageRange, ModelUsage, UsageRecord, UsageSnapshot } from '../shared/contracts.js'
@@ -56,7 +57,7 @@ const DEFAULT_MAX_RECORDS = 200000
 const DEFAULT_READ_TIMEOUT = 120000
 const MAX_UNREPORTED = 10000
 const MAX_VIEWS = 16
-const SAVE_INTERVAL = 5000
+const LIVE_SAVE_DELAY = 1000
 const ledgerKey = (record: UsageRecord): boolean => record.key.startsWith('plugin:') && record.session.startsWith('plugin:')
 /** Reuse append-only session tails and serve last-good numeric snapshots while refreshing. */
 export class UsageCollector {
@@ -69,12 +70,13 @@ export class UsageCollector {
   private readonly readTimeout: number
   private readonly sessionRecords = new Map<string, UsageRecord>()
   private readonly ledgerRecords = new Map<string, UsageRecord>()
-  private expires = 0
   private pending: Promise<ReadResult> | undefined
   private previous: UsageHistory | undefined
-  private sessionData: ReadResult | undefined
-  private savedSession: ReadResult | undefined
-  private savedAt = 0
+  private readonly live = new Map<string, UsageAccumulator>()
+  private migrated = false
+  private migration: Promise<void> | undefined
+  private migrationFailures = 0
+  private saveTimer: NodeJS.Timeout | undefined
   private updatedAt: number | null = null
   private cached = false
   private truncated = false
@@ -89,6 +91,7 @@ export class UsageCollector {
     const saved = await this.disk.read(parseUsageHistory)
     if (saved) {
       this.previous = saved; this.updatedAt = saved.updatedAt; this.cached = true; this.truncated = saved.truncated
+      this.migrated = true
       for (const record of saved.records) this.index(record)
       this.trim()
     }
@@ -105,6 +108,46 @@ export class UsageCollector {
     for (const record of merged.slice(0, this.maxRecords)) this.index(record)
     this.truncated = true
   }
+  /** Publish the current numeric records and schedule one debounced disk write. */
+  private publish(unreported: readonly number[] = []): void {
+    const unreportedTimes = [...new Set([...(this.previous?.unreportedTimes ?? []), ...unreported])]
+      .sort((a, b) => b - a).slice(0, MAX_UNREPORTED)
+    this.previous = { records: [...this.sessionRecords.values(), ...this.ledgerRecords.values()], unreportedTimes,
+      failedSessions: 0, unreadableLedgerLines: 0, unreadableLedgerFiles: 0, truncated: this.truncated, updatedAt: Date.now() }
+    this.updatedAt = Date.now(); this.cached = false
+    if (this.saveTimer === undefined) {
+      this.saveTimer = setTimeout(() => {
+        this.saveTimer = undefined
+        if (this.previous) this.disk.save({ version: 2, ...this.previous })
+      }, LIVE_SAVE_DELAY)
+      this.saveTimer.unref?.()
+    }
+  }
+
+  /** Drop only the in-memory accumulator for a disposed Session; its numeric records stay in the ledger. */
+  forget(sessionId: string): void {
+    this.live.delete(sessionId)
+  }
+
+  /** Fold one live Session event into the permanent numeric ledger; no conversation content is read. */
+  observe(session: Session, event: SessionEvent): void {
+    if (this.abort.signal.aborted) return
+    // Streaming chunks are high-volume and carry no settled usage; only fold settlement events.
+    if (event.type !== 'request/header' && event.type !== 'llm/retry-started'
+      && event.type !== 'assistant/message' && event.type !== 'assistant/attempt'
+      && event.type !== 'compaction/summary' && !event.type.endsWith('-llm-request')) return
+    let fold = this.live.get(session.id)
+    if (fold === undefined || fold.inherited !== session.inheritedEventCount) {
+      fold = new UsageAccumulator(session.id, session.inheritedEventCount)
+      this.live.set(session.id, fold)
+    }
+    fold.append([event])
+    const value = fold.snapshot()
+    for (const record of value.records) this.index(record)
+    this.trim()
+    this.publish(value.unreportedTimes)
+  }
+
   private async read(signal: AbortSignal): Promise<ReadResult> {
     const sessions = await this.persistence.list({ signal })
     const records: UsageRecord[] = [], unreportedTimes: number[] = []
@@ -169,49 +212,41 @@ export class UsageCollector {
     }
     return { ...this.render(range), refreshing: !!held.pending }
   }
-  /** Blocking read for explicit verification; disk reads are shared across simultaneous windows. */
+  /** One-time log import for a fresh installation; concurrent windows share this promise. */
+  private async migrate(): Promise<void> {
+    const signal = AbortSignal.any([this.abort.signal, AbortSignal.timeout(this.readTimeout)])
+    const value = await withDeadline(this.read(signal), this.readTimeout, '会话读取超时')
+    for (const record of value.records) this.index(record)
+    this.trim()
+    this.migrationFailures = value.failedSessions
+    this.previous = { records: [...this.sessionRecords.values(), ...this.ledgerRecords.values()],
+      unreportedTimes: value.unreportedTimes, failedSessions: value.failedSessions, unreadableLedgerLines: 0,
+      unreadableLedgerFiles: 0, truncated: this.truncated, updatedAt: Date.now() }
+    this.updatedAt = Date.now(); this.cached = false
+    this.disk.save({ version: 2, ...this.previous })
+    this.migrated = true
+  }
+
+  /** Refresh auxiliary numeric ledgers and render from the permanent ledger; Session logs are never rescanned. */
   async snapshot(range: UsageRange): Promise<UsageSnapshot> {
     try {
-      if (!this.sessionData || Date.now() >= this.expires) {
-        if (!this.pending) {
-          const signal = AbortSignal.any([this.abort.signal, AbortSignal.timeout(this.readTimeout)])
-          this.pending = withDeadline(this.read(signal), this.readTimeout, '会话读取超时')
-            .then(value => { this.sessionData = value; return value })
-            .finally(() => { this.pending = undefined })
-        }
-        await this.pending
-        this.expires = Date.now() + this.ttlSeconds * 1000
+      if (!this.migrated) {
+        // One-time migration from existing logs when no numeric cache exists; afterwards this path is never taken.
+        this.migration ??= this.migrate().finally(() => { if (!this.migrated) this.migration = undefined })
+        await this.migration
       }
+      const migrationFailures = this.migrationFailures
+      this.migrationFailures = 0
       const extra = await this.auxiliary.read(range, this.abort.signal)
-      const value = this.sessionData
-      if (!value) throw new Error('会话数据尚未就绪')
-      const current = new Map<string, UsageRecord>()
-      for (const record of value.records) current.set(`${record.session}\u0000${record.key}`, record)
-      for (const record of extra.records) current.set(`${record.session}\u0000${record.key}`, record)
-      const active = new Set(value.activeSessions)
-      const merged = new Map<string, UsageRecord>()
-      // Retain usage already consumed by Sessions whose logs were deleted, and by vanished auxiliary ledgers.
-      for (const record of this.previous?.records ?? []) {
-        const key = `${record.session}\u0000${record.key}`
-        if (current.has(key)) continue
-        if (record.key.startsWith('plugin:') || !active.has(record.session)) merged.set(key, record)
-      }
-      for (const [key, record] of current) merged.set(key, record)
-      this.sessionRecords.clear(); this.ledgerRecords.clear()
-      for (const record of merged.values()) this.index(record)
+      for (const record of extra.records) this.index(record)
       this.trim()
-      const unreportedTimes = [...new Set([...(this.previous?.unreportedTimes ?? []), ...value.unreportedTimes,
-        ...extra.unreportedTimes])].sort((a, b) => b - a).slice(0, MAX_UNREPORTED)
-      const now = Date.now()
+      const unreportedTimes = [...new Set([...(this.previous?.unreportedTimes ?? []), ...extra.unreportedTimes])]
+        .sort((a, b) => b - a).slice(0, MAX_UNREPORTED)
       this.previous = { records: [...this.sessionRecords.values(), ...this.ledgerRecords.values()], unreportedTimes,
-        failedSessions: value.failedSessions, unreadableLedgerLines: extra.failedLines, unreadableLedgerFiles: extra.failedFiles,
-        truncated: this.truncated, updatedAt: now }
-      this.updatedAt = now; this.cached = false; this.failure = null
-      // Persist on a fresh session read or periodically for appended ledger rows, never for every poll.
-      if (this.savedSession !== value || now - this.savedAt >= SAVE_INTERVAL) {
-        this.disk.save({ version: 2, ...this.previous })
-        this.savedAt = now; this.savedSession = value
-      }
+        failedSessions: migrationFailures, unreadableLedgerLines: extra.failedLines, unreadableLedgerFiles: extra.failedFiles,
+        truncated: this.truncated, updatedAt: Date.now() }
+      this.updatedAt = Date.now(); this.cached = false; this.failure = null
+      this.disk.save({ version: 2, ...this.previous })
       return this.render(range)
     } catch (error) {
       if (this.abort.signal.aborted) throw error
@@ -222,8 +257,10 @@ export class UsageCollector {
   }
   async close(): Promise<void> {
     this.abort.abort()
+    if (this.saveTimer !== undefined) { clearTimeout(this.saveTimer); this.saveTimer = undefined }
     await Promise.allSettled([...this.views.values()].flatMap(value => value.pending ? [value.pending] : []))
     try { await this.pending } catch (error) { if (!this.abort.signal.aborted) throw error }
+    if (this.previous) this.disk.save({ version: 2, ...this.previous })
     await this.disk.drain()
   }
 }

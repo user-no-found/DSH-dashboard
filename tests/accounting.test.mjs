@@ -102,6 +102,26 @@ test('usage already consumed by a deleted session remains in totals', async () =
   } finally { await collector.close() }
 })
 
+test('live settlement updates the ledger without rescanning session logs', async () => {
+  let opened = 0
+  const events = [message(0, now)]
+  const persistence = { list: async () => [{ header: { id: 's' }, revision: 'r1' }], open: async () => {
+    opened++
+    return { inheritedEventCount: 0, read: async () => ({ events }), close: async () => {} }
+  } }
+  const collector = new UsageCollector(persistence, [], 0)
+  try {
+    assert.equal((await collector.snapshot(range)).total, 180)
+    const live = { type: 'assistant/message', seq: 5, time: now, data: { turn: 2, step: 1, usage,
+      stream: [], message: { role: 'assistant', content: [], source: { provider: 'test', model: 'model-a' } } } }
+    collector.observe({ id: 's', inheritedEventCount: 0 }, live)
+    const result = await collector.snapshot(range)
+    assert.equal(opened, 1, 'the persisted ledger must not trigger another log scan')
+    assert.equal(result.calls, 2)
+    assert.equal(result.total, 360)
+  } finally { await collector.close() }
+})
+
 test('invalid deployment values fail at configuration load', () => {
   assert.equal(resolveConfig({ timezone: 'system' }).timezone, 'Asia/Shanghai')
   assert.throws(() => resolveConfig({ github: { concurrency: 0 } }), /concurrency/)

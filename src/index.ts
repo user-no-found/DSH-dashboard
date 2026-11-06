@@ -31,6 +31,8 @@ export async function apply(ctx: Context, input: unknown): Promise<void> {
   const usage = new UsageCollector(ctx.sessionPersistence, config.prices, config.usageCacheSeconds, config.auxiliaryUsageDirectories,
     join(directory, 'usage.json'), { maxRecords: config.maxCachedUsageRecords, readTimeoutMilliseconds: config.usageReadTimeoutSeconds * 1000 })
   await Promise.all([github.open(), usage.open()])
+  ctx.effect(() => ctx.on('session/event', (session, event) => { usage.observe(session, event) }))
+  ctx.effect(() => ctx.on('session/disposed', session => { usage.forget(session.id) }))
   let resources: ResourceSnapshot | null = null, resourceExpires = 0
   let resourceTask: Promise<ResourceSnapshot | null> | undefined
   ctx.effect(() => () => Promise.all([github.close(), usage.close(), resourceTask]).then(() => undefined))

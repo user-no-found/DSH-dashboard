@@ -19,33 +19,32 @@ async function temporary(t) {
   t.after(() => rm(directory, { recursive: true, force: true }))
   return directory
 }
-test('session revisions reuse unchanged totals and changed logs read only appended events', async t => {
+test('live settlement accumulates without rereading session logs and survives restart', async t => {
   const directory = await temporary(t), file = join(directory, 'usage.json')
-  let revision = 1, events = [message(0, 12, 1, 'assistant/attempt')], offsets = []
-  const persistence = { list: async () => [{ header: { id: 's' }, revision }], open: async () => ({ inheritedEventCount: 0,
+  const events = [message(0, 12, 1, 'assistant/attempt')], offsets = []
+  const persistence = { list: async () => [{ header: { id: 's' }, revision: 1 }], open: async () => ({ inheritedEventCount: 0,
     read: async offset => { offsets.push(offset); return { events: events.slice(offset) } }, close: async () => {} }) }
   const collector = new UsageCollector(persistence, [], 0, [], file)
   await collector.open()
   assert.equal((await collector.snapshot(range)).total, 12)
   assert.equal((await collector.snapshot(range)).total, 12)
-  assert.deepEqual(offsets, [0])
-  events.push(message(1, 20)); revision++
+  assert.deepEqual(offsets, [0], 'only the one-time migration reads the log')
+  const session = { id: 's', inheritedEventCount: 0 }
+  collector.observe(session, message(1, 20))
   assert.equal((await collector.snapshot(range)).total, 20, 'a final sample replaces its provisional attempt')
-  assert.deepEqual(offsets, [0, 1])
-  events.push({ type: 'llm/retry-started', seq: 2, time: now, data: {} }, message(3, 30)); revision++
+  collector.observe(session, { type: 'llm/retry-started', seq: 2, time: now, data: {} })
+  collector.observe(session, message(3, 30))
   assert.equal((await collector.snapshot(range)).total, 50, 'a retry remains separately billable')
-  assert.deepEqual(offsets, [0, 1, 2])
+  assert.deepEqual(offsets, [0], 'live settlement never scans the log again')
   await collector.close()
   assert.equal((await stat(file)).mode & 0o777, 0o600)
   assert.ok(!(await readFile(file, 'utf8')).includes('private conversation'))
-  let unblock
-  const gate = new Promise(resolve => { unblock = resolve })
-  const restored = new UsageCollector({ ...persistence, list: async () => { await gate; return persistence.list() } }, [], 15, [], file)
+  const restored = new UsageCollector(persistence, [], 15, [], file)
   await restored.open()
   const snapshot = restored.view(range)
-  assert.equal(snapshot.total, 50); assert.equal(snapshot.cached, true); assert.equal(snapshot.refreshing, true)
-  unblock(); await restored.snapshot(range)
-  assert.equal(offsets.at(-1), 0, 'revision tokens are not trusted across service restarts')
+  assert.equal(snapshot.total, 50); assert.equal(snapshot.cached, true)
+  await restored.snapshot(range)
+  assert.deepEqual(offsets, [0], 'a restart reuses the ledger instead of reading logs')
   await restored.close()
 })
 test('numeric ledger cache supports append, half lines, same-size rewrite, rotation and removal', async t => {
