@@ -48,12 +48,14 @@ test('a reported total can prove zero cache or bound missing cache allocation', 
   assert.equal(incomplete.cost, null)
   assert.equal(aggregateUsage([record({ total: 2000 })], range, now, []).cost, null, 'an unexplained total mismatch cannot be priced accurately')
 })
-test('cache lifetime and peak/off-peak uncertainty produce bounds instead of a false exact fee', () => {
+test('cache lifetime and peak/off-peak pricing resolve what the timestamp can prove', () => {
   const claude = aggregateUsage([record({ model: 'claude-sonnet-4-6', cacheWrite: 100, total: 1700 })], range, now, [])
   near(claude.cost, .003 + .0015 + .00015 + .000375)
   near(claude.costMax, .003 + .0015 + .00015 + .0006)
   const deepseek = aggregateUsage([record({ model: 'deepseek-flash' })], range, now, [])
-  near(deepseek.costMax, deepseek.cost * 2)
+  near(deepseek.costMax, deepseek.cost)
+  const peak = aggregateUsage([record({ model: 'deepseek-flash', time: Date.parse('2026-10-23T02:00:00Z') })], range, now, [])
+  near(peak.cost, deepseek.cost * 2); near(peak.costMax, peak.cost)
   const gemini = aggregateUsage([record({ model: 'gemini-2.5-flash', cacheWrite: 100, total: 1700 })], range, now, [])
   assert.equal(gemini.cost, null, 'token counts cannot reconstruct hourly cache storage charges')
 })

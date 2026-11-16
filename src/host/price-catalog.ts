@@ -4,6 +4,7 @@ import type { Rates, PricingReference } from '../shared/contracts.js'
 export interface PriceSpec {
   reference: PricingReference; upper: Rates
   long?: { threshold: number; input: number; output: number }
+  peak?: { readonly hours: readonly (readonly [number, number])[]; readonly weekdays: readonly number[] }
 }
 const checkedAt = '2026-10-23'
 const openai = 'https://developers.openai.com/api/docs/models/'
@@ -14,13 +15,14 @@ const creditsSource = 'https://learn.chatgpt.com/docs/pricing'
 const entries = new Map<string, PriceSpec>()
 
 function add(models: string[], label: string, source: string, rates: Rates, options: {
-  writeMax?: number; upper?: Rates; notes?: string[]; long?: PriceSpec['long']; credits?: [number, number, number]
+  writeMax?: number; upper?: Rates; notes?: string[]; long?: PriceSpec['long']; peak?: PriceSpec['peak']; credits?: [number, number, number]
 } = {}): void {
   const credits = options.credits ? { input: options.credits[0], cacheRead: options.credits[1], output: options.credits[2] } : null
   const spec: PriceSpec = { reference: { kind: 'official', label, source, checkedAt, rates,
     notes: options.notes ?? [], credits, creditsSource: credits ? creditsSource : null },
     upper: options.upper ?? { ...rates, cacheWrite: options.writeMax ?? rates.cacheWrite },
-    ...options.long ? { long: options.long } : {} }
+    ...options.long ? { long: options.long } : {},
+    ...options.peak ? { peak: options.peak } : {} }
   for (const model of models) entries.set(model, spec)
 }
 const long = { threshold: 272000, input: 2, output: 1.5 }
@@ -63,7 +65,8 @@ for (const [models, input, output, read] of [
   [['deepseek-v4-pro', 'deepseek-v4.1-pro'], .66, 1.98, .022],
 ] as const) add([...models], 'DeepSeek API 峰谷价', deepseek, { input, output, cacheRead: read, cacheWrite: input },
   { upper: { input: input * 2, output: output * 2, cacheRead: read * 2, cacheWrite: input * 2 },
-    notes: ['显示官方谷价至峰价区间；峰谷受 UTC 时段、中国节假日影响。缓存写入按未命中输入计。'] })
+    peak: { hours: [[1, 4], [6, 10]], weekdays: [1, 2, 3, 4, 5] },
+    notes: ['按每次调用时间套用官方峰谷价；峰时为 UTC 周一至周五 01:00–04:00、06:00–10:00（中国节假日未单独建模）。缓存写入按未命中输入计。'] })
 
 /** Only exact catalog IDs and dated snapshots of known IDs match; unknown models remain unknown. */
 export function officialPrice(model: string): PriceSpec | undefined {

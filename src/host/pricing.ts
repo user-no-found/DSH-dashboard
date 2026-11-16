@@ -10,6 +10,11 @@ export function priceFor(record: UsageRecord, prices: readonly Price[]): PriceSp
   return { reference: { kind: 'configured', label: '自定义价格', source: null, checkedAt: null, rates, notes: ['按当前 profile 的 provider/model 精确配置估算。'], credits: null, creditsSource: null }, upper: rates }
 }
 type Bounds = { min: number; max: number }
+function isPeak(spec: PriceSpec, time: number): boolean {
+  if (!spec.peak) return false
+  const at = new Date(time), hour = at.getUTCHours(), weekday = at.getUTCDay()
+  return spec.peak.weekdays.includes(weekday) && spec.peak.hours.some(([from, to]) => hour >= from && hour < to)
+}
 function ratesFor(spec: PriceSpec, record: UsageRecord, upper: boolean): Rates {
   const rates = upper ? spec.upper : spec.reference.rates
   if (!spec.long || record.total - record.output <= spec.long.threshold) return rates
@@ -34,7 +39,10 @@ function amount(record: UsageRecord, lower: Rates, upper: Rates): Bounds | null 
 /** USD is the API equivalent; credits are a separate Codex Standard equivalent, never converted to USD. */
 export function estimate(record: UsageRecord, spec: PriceSpec | undefined): { usd: Bounds | null; credits: Bounds | null } {
   if (!spec) return { usd: null, credits: null }
-  const usd = amount(record, ratesFor(spec, record, false), ratesFor(spec, record, true))
+  const lower = ratesFor(spec, record, false)
+  const upper = spec.peak === undefined ? ratesFor(spec, record, true)
+    : isPeak(spec, record.time) ? ratesFor(spec, record, true) : lower
+  const usd = spec.peak === undefined ? amount(record, lower, upper) : amount(record, upper, upper)
   const creditRates = spec.reference.credits
   const credits = creditRates ? amount(record, { ...creditRates, cacheWrite: creditRates.input }, { ...creditRates, cacheWrite: creditRates.input }) : null
   return { usd, credits }
