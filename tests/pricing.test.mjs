@@ -3,6 +3,7 @@ import test from 'node:test'
 import { usageRange } from '../lib/host/range.js'
 import { aggregateUsage, UsageCollector } from '../lib/host/usage.js'
 import { officialPrice } from '../lib/host/price-catalog.js'
+import { estimate } from '../lib/host/pricing.js'
 
 const now = Date.parse('2026-10-23T12:00:00Z')
 const range = usageRange(new URLSearchParams(), now, 'UTC', 366)
@@ -56,6 +57,8 @@ test('cache lifetime and peak/off-peak pricing resolve what the timestamp can pr
   near(deepseek.costMax, deepseek.cost)
   const peak = aggregateUsage([record({ model: 'deepseek-flash', time: Date.parse('2026-10-23T02:00:00Z') })], range, now, [])
   near(peak.cost, deepseek.cost * 2); near(peak.costMax, peak.cost)
+  const holiday = estimate(record({ model: 'deepseek-flash', time: Date.parse('2026-02-16T02:00:00Z') }), officialPrice('deepseek-flash'))
+  near(holiday.usd.min, deepseek.cost); near(holiday.usd.max, holiday.usd.min)
   const gemini = aggregateUsage([record({ model: 'gemini-2.5-flash', cacheWrite: 100, total: 1700 })], range, now, [])
   assert.equal(gemini.cost, null, 'token counts cannot reconstruct hourly cache storage charges')
 })

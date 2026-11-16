@@ -4,7 +4,7 @@ import type { Rates, PricingReference } from '../shared/contracts.js'
 export interface PriceSpec {
   reference: PricingReference; upper: Rates
   long?: { threshold: number; input: number; output: number }
-  peak?: { readonly hours: readonly (readonly [number, number])[]; readonly weekdays: readonly number[] }
+  peak?: { readonly hours: readonly (readonly [number, number])[]; readonly weekdays: readonly number[]; readonly holidays: readonly string[] }
 }
 const checkedAt = '2026-10-23'
 const openai = 'https://developers.openai.com/api/docs/models/'
@@ -12,6 +12,16 @@ const claude = 'https://platform.claude.com/docs/en/about-claude/pricing'
 const gemini = 'https://ai.google.dev/gemini-api/docs/pricing'
 const deepseek = 'https://api-docs.deepseek.com/quick_start/pricing/'
 const creditsSource = 'https://learn.chatgpt.com/docs/pricing'
+/** Chinese statutory holidays in 2026, as Asia/Shanghai civil dates. */
+const CHINA_HOLIDAYS_2026 = [
+  '2026-01-01', '2026-01-02', '2026-01-03',
+  '2026-02-15', '2026-02-16', '2026-02-17', '2026-02-18', '2026-02-19', '2026-02-20', '2026-02-21', '2026-02-22', '2026-02-23',
+  '2026-04-04', '2026-04-05', '2026-04-06',
+  '2026-05-01', '2026-05-02', '2026-05-03', '2026-05-04', '2026-05-05',
+  '2026-06-19', '2026-06-20', '2026-06-21',
+  '2026-09-25', '2026-09-26', '2026-09-27',
+  '2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04', '2026-10-05', '2026-10-06', '2026-10-07',
+] as const
 const entries = new Map<string, PriceSpec>()
 
 function add(models: string[], label: string, source: string, rates: Rates, options: {
@@ -65,8 +75,8 @@ for (const [models, input, output, read] of [
   [['deepseek-v4-pro', 'deepseek-v4.1-pro'], .66, 1.98, .022],
 ] as const) add([...models], 'DeepSeek API 峰谷价', deepseek, { input, output, cacheRead: read, cacheWrite: input },
   { upper: { input: input * 2, output: output * 2, cacheRead: read * 2, cacheWrite: input * 2 },
-    peak: { hours: [[1, 4], [6, 10]], weekdays: [1, 2, 3, 4, 5] },
-    notes: ['按每次调用时间套用官方峰谷价；峰时为 UTC 周一至周五 01:00–04:00、06:00–10:00（中国节假日未单独建模）。缓存写入按未命中输入计。'] })
+    peak: { hours: [[1, 4], [6, 10]], weekdays: [1, 2, 3, 4, 5], holidays: CHINA_HOLIDAYS_2026 },
+    notes: ['按每次调用时间套用官方峰谷价；峰时为 UTC 周一至周五 01:00–04:00、06:00–10:00，中国法定节假日全天谷价。缓存写入按未命中输入计。'] })
 
 /** Only exact catalog IDs and dated snapshots of known IDs match; unknown models remain unknown. */
 export function officialPrice(model: string): PriceSpec | undefined {
