@@ -31,6 +31,7 @@ function assertSnapshot(value: unknown): asserts value is DashboardSnapshot {
     && finite(value.usage.rpm) && finite(value.usage.tpm) && finite(value.usage.input) && finite(value.usage.output), 'usage')
   check(record(value.usageRange) && Array.isArray(value.usageRange.buckets), 'usageRange.buckets')
   for (const model of value.usage.models) check(record(model) && typeof model.model === 'string' && typeof model.provider === 'string'
+    && (model.providerName === undefined || model.providerName === null || typeof model.providerName === 'string')
     && Array.isArray(model.values) && model.values.every(finite) && model.values.length === value.usageRange.buckets.length && finite(model.total), 'usage.models')
   check(value.resources === null || record(value.resources) && record(value.resources.cpu) && record(value.resources.memory)
     && Array.isArray(value.resources.disks) && Array.isArray(value.resources.gpu), 'resources')

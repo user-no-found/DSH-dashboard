@@ -3,7 +3,7 @@ import test from 'node:test'
 import { usageRange } from '../lib/host/range.js'
 import { aggregateUsage, UsageCollector } from '../lib/host/usage.js'
 import { officialPrice } from '../lib/host/price-catalog.js'
-import { estimate } from '../lib/host/pricing.js'
+import { estimate, officialPriceFor } from '../lib/host/pricing.js'
 
 const now = Date.parse('2026-10-23T12:00:00Z')
 const range = usageRange(new URLSearchParams(), now, 'UTC', 366)
@@ -30,6 +30,28 @@ test('profile prices override the official reference only for the exact provider
   near(result.cost, .00125)
   assert.equal(result.models[0].pricing.kind, 'configured')
   assert.equal(result.models[0].credits, null)
+})
+test('OpenCode Go uses its own catalog prices and peak rules, not the DeepSeek API holiday schedule', () => {
+  const holiday = Date.parse('2026-02-16T02:00:00Z')
+  const go = estimate(record({ provider: 'opencode-go-account', model: 'deepseek-v4.1-flash', time: holiday }),
+    officialPriceFor('opencode-go-account', 'deepseek-v4.1-flash'))
+  const direct = estimate(record({ provider: 'deepseek-official', model: 'deepseek-flash', time: holiday }),
+    officialPriceFor('deepseek-official', 'deepseek-flash'))
+  near(go.usd.min, .000423)
+  near(go.usd.max, .000423)
+  near(direct.usd.min, .0002115)
+  near(direct.usd.max, .0002115)
+  const glm = aggregateUsage([record({ provider: 'opencode-go-account-11111111', model: 'glm-5.3' })], range, now, [])
+  near(glm.cost, .00197)
+  assert.equal(glm.models[0].pricing.label, 'OpenCode Go 官方额度价')
+  const goOffPeak = estimate(record({ provider: 'opencode-go', model: 'deepseek-v4.1-flash',
+    time: Date.parse('2026-10-23T12:00:00Z') }), officialPriceFor('opencode-go', 'deepseek-v4.1-flash'))
+  near(goOffPeak.usd.min, .000423)
+  assert.equal(aggregateUsage([record({ provider: 'custom-route', model: 'glm-5.3' })], range, now, []).cost, null,
+    'another provider does not borrow the OpenCode Go catalog price')
+  const tier = aggregateUsage([record({ provider: 'opencode-go', model: 'grok-4.7', input: 200001, cacheRead: 0,
+    output: 1000, total: 201001 })], range, now, [])
+  near(tier.cost, .800004 + .012)
 })
 test('long-context multipliers apply per request including cache input, not to aggregate session totals', () => {
   const long = record({ input: 200000, cacheRead: 80000, output: 1000, total: 281000 })

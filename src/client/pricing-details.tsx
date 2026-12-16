@@ -12,7 +12,7 @@ export function CostMetric({ usage }: { usage: UsageSnapshot | undefined }) {
 export function PricingDetails({ model }: { model: ModelUsage }) {
   const price = model.pricing
   return <details className="fd-pricing"><summary>{costText(model.cost, model.costMax)}<span> · {price?.kind === 'configured' ? '自定义价格' : price ? '官方参考价' : '暂无匹配价格'}</span></summary>
-    <p>{model.provider} · 已估算 {count(model.pricedCalls)}/{count(model.calls)} 次调用{model.costPartial ? '，当前为可估算部分或价格区间。' : '。'}</p>
+    <p>{model.providerName ?? model.provider} · 已估算 {count(model.pricedCalls)}/{count(model.calls)} 次调用{model.costPartial ? '，当前为可估算部分或价格区间。' : '。'}</p>
     {price ? <><p>{price.label} · USD / 百万 Token{price.checkedAt ? ` · 核对于 ${price.checkedAt}` : ''}</p>
       <dl>{Object.entries({ '输入': price.rates.input, '输出': price.rates.output, '缓存读取': price.rates.cacheRead, '缓存写入': price.rates.cacheWrite }).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value == null ? '未单列 / 另计' : `$${value}`}</dd></div>)}</dl>
       {model.credits != null && <p>Codex Standard 等价积分：{model.credits.toFixed(4)}{model.creditsMax != null && Math.abs(model.creditsMax - model.credits) > 1e-12 ? `–${model.creditsMax.toFixed(4)}` : ''}<br />每百万输入 {price.credits?.input} / 缓存读取 {price.credits?.cacheRead} / 输出 {price.credits?.output} 积分；无单独缓存写入费。实际扣费取决于套餐与速度档位。</p>}

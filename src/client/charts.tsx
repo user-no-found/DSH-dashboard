@@ -53,11 +53,11 @@ export function UsageChart({ range, models }: { range: UsageRange; models: reado
       {hover !== null && <line x1={48 + hover * step} x2={48 + hover * step} y1="24" y2="180" stroke="var(--fd-muted)" strokeDasharray="4 4" />}
     </svg>
       {!models.length && <span className="fd-chart-empty">所选区间暂无已报告模型用量</span>}
-      {hover !== null && shown.length > 0 && <div className="fd-tooltip"><strong>{range.buckets[hover]?.label}</strong>{shown.map(model => <span key={`${model.provider}/${model.model}`}><i style={{ background: colors[models.indexOf(model) % colors.length] }} />{model.model}<em className="fd-channel">{model.provider}</em><b>{count(model.values[hover])}</b></span>)}</div>}
+      {hover !== null && shown.length > 0 && <div className="fd-tooltip"><strong>{range.buckets[hover]?.label}</strong>{shown.map(model => <span key={`${model.provider}/${model.model}`}><i style={{ background: colors[models.indexOf(model) % colors.length] }} />{model.model}<em className="fd-channel">{model.providerName ?? model.provider}</em><b>{count(model.values[hover])}</b></span>)}</div>}
     </div>
     <div className="fd-legend">{models.map((model, index) => {
       const key = `${model.provider}/${model.model}`
-      return <button key={key} aria-pressed={!hidden.includes(key)} className={hidden.includes(key) ? 'muted' : ''} onClick={() => setHidden(previous => previous.includes(key) ? previous.filter(item => item !== key) : [...previous, key])}><i style={{ background: colors[index % colors.length] }} />{model.model}<span className="fd-channel">{model.provider}</span></button>
+      return <button key={key} aria-pressed={!hidden.includes(key)} className={hidden.includes(key) ? 'muted' : ''} onClick={() => setHidden(previous => previous.includes(key) ? previous.filter(item => item !== key) : [...previous, key])}><i style={{ background: colors[index % colors.length] }} />{model.model}<span className="fd-channel">{model.providerName ?? model.provider}</span></button>
     })}</div>
   </>
 }

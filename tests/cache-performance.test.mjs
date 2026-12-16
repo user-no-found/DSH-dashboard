@@ -22,18 +22,18 @@ async function temporary(t) {
 test('live settlement accumulates without rereading session logs and survives restart', async t => {
   const directory = await temporary(t), file = join(directory, 'usage.json')
   const events = [message(0, 12, 1, 'assistant/attempt')], offsets = []
-  const persistence = { list: async () => [{ header: { id: 's' }, revision: 1 }], open: async () => ({ inheritedEventCount: 0,
+  const persistence = { list: async () => [{ header: { id: 's' }, revision: 1, eventCount: events.length }], open: async () => ({ inheritedEventCount: 0,
     read: async offset => { offsets.push(offset); return { events: events.slice(offset) } }, close: async () => {} }) }
   const collector = new UsageCollector(persistence, [], 0, [], file)
   await collector.open()
   assert.equal((await collector.snapshot(range)).total, 12)
   assert.equal((await collector.snapshot(range)).total, 12)
-  assert.deepEqual(offsets, [0], 'only the one-time migration reads the log')
+  assert.deepEqual(offsets, [0], 'only startup reconciliation reads the initial log')
   const session = { id: 's', inheritedEventCount: 0 }
-  collector.observe(session, message(1, 20))
+  events.push(message(1, 20)); collector.observe(session, events.at(-1))
   assert.equal((await collector.snapshot(range)).total, 20, 'a final sample replaces its provisional attempt')
-  collector.observe(session, { type: 'llm/retry-started', seq: 2, time: now, data: {} })
-  collector.observe(session, message(3, 30))
+  events.push({ type: 'llm/retry-started', seq: 2, time: now, data: {} }); collector.observe(session, events.at(-1))
+  events.push(message(3, 30)); collector.observe(session, events.at(-1))
   assert.equal((await collector.snapshot(range)).total, 50, 'a retry remains separately billable')
   assert.deepEqual(offsets, [0], 'live settlement never scans the log again')
   await collector.close()
@@ -44,7 +44,7 @@ test('live settlement accumulates without rereading session logs and survives re
   const snapshot = restored.view(range)
   assert.equal(snapshot.total, 50); assert.equal(snapshot.cached, true)
   await restored.snapshot(range)
-  assert.deepEqual(offsets, [0], 'a restart reuses the ledger instead of reading logs')
+  assert.deepEqual(offsets, [0], 'unchanged persisted event counts reuse the ledger on restart')
   await restored.close()
 })
 test('numeric ledger cache supports append, half lines, same-size rewrite, rotation and removal', async t => {

@@ -65,7 +65,7 @@ GitHub 使用主机现有 `gh` 命令及该用户的授权。插件不保存 Git
 
 `cacheDirectory` 默认是 `$DSH_HOME/plugins/dashboard/cache`（没有 `DSH_HOME` 时使用 `~/.dsh/plugins/dashboard/cache`），其下按 profile 目录摘要隔离，目录 `0700`、文件 `0600`。`github.json` 保存账号标识、仓库/SHA 的数字统计和最近日期快照；重启后先核对当前 GitHub 账号，再恢复匹配缓存，不保存 GitHub token。`github.maxCachedCommits` 控制最多保存的提交详情数，默认 50000，可配置 1–1000000；同一仓库/SHA 的详情在不同日期区间间复用，分支列表和提交成员仍定期核对。合并记录只在会话重读或每隔数秒落盘一次，避免每次轮询重写整个文件；超过 `maxCachedUsageRecords` 后按时间丢弃最旧记录并保持 `truncated` 标记，不会静默当作完整统计。
 
-`usage.json` 只保存数字用量与统计时间，先供页面显示；宿主 revision 只在同一服务实例有效，所以重启后后台核验完整会话一次。同实例中未变 revision 不重读，变化日志只读取并处理追加事件；最终输出会替换相应临时样本，重试、继承历史、压缩摘要与缓存 Token 的去重口径保持一致。CyberStrikeAI、记忆插件等外部数字 JSONL 账本复用未变化文件，追加时只解析新内容，轮转或截断后重读；半行会在补齐后重新解析，完整坏行计入“账本不可读”而不是把文件误判为会话失败。读取失败保留可用统计并标记，缓存不作为账单或官方额度授权。
+`usage.json` 只保存数字用量、统计时间、每会话连续读取游标和必要的数字 fold 状态（请求渠道、重试代次、继承边界与缺失用量标记），不保存正文、请求参数或流式内容。启动先提供已保存数字，再列举持久会话：已有游标只补读停用期间的追加事件，新会话从头读取；宿主提供事件数时跳过未追加会话，否则从游标前一条重叠核验，不依赖跨进程失效的 revision。现有 version 2 数字缓存没有游标，首次接入时重建可读会话的游标并按调用键合并，缺失日志保留原有数字并标记部分统计。监听在缓存加载前注册，live 与补读共用连续序号 fold，最终输出会替换相应临时样本；重试、继承历史、压缩摘要与缓存 Token 的去重口径保持一致。面板刷新不重新列举或全盘扫描会话，只重试已知读取失败/序号缺口；已不可恢复的缺口持续标记部分统计，不会被其他 live 事件或刷新清除。CyberStrikeAI、记忆插件等外部数字 JSONL 账本复用未变化文件，追加时只解析新内容，轮转或截断后重读；半行会在补齐后重新解析，完整坏行计入“账本不可读”而不是把文件误判为会话失败。读取失败保留可用统计并标记，缓存不作为账单或官方额度授权。
 
 `prices` 按 provider/model 精确匹配并优先覆盖内置价格，适合代理商报价、特殊档位或未收录模型。金额为 USD/百万 Token，四种单价都必须提供：
 
@@ -79,9 +79,9 @@ prices:
     cacheWrite: 0.5
 ```
 
-这里的数值仅说明配置格式，不是任何模型的实际报价。未配置时自动按已核对的官方参考价匹配模型 ID，包括已知 ID 的日期后缀；不会根据不认识的模型名猜测价格。当前内置 GPT-6 Astra/6.1 Sol/6 Sol/6 Luna/5.6 Sol/Terra/Luna、5.3/5.2 Codex、部分 Claude Fable/Opus/Sonnet/Haiku、Gemini 2.5 Pro/Flash、DeepSeek Flash/V4 Pro。展开每个模型的费用可查看单价、核对日期与官方来源。支持任意提供方路由名称，但不代表代理商实收。
+这里的数值仅说明配置格式，不是任何模型的实际报价。未配置时自动按已核对的官方参考价匹配模型 ID，包括已知 ID 的日期后缀；不会根据不认识的模型名猜测价格。OpenCode Go 路由（`opencode-go`、`opencode-go-account` 及其账号后缀）按 OpenCode Go 官方模型目录的标准（峰时/列表）价格计量额度，不套用谷时折扣，也不套用 DeepSeek 直接 API 的中国法定节假日例外，也不向其他提供方借用同名模型的 OpenCode Go 价格。当前内置 GPT-6 Astra/6.1 Sol/6 Sol/6 Luna/5.6 Sol/Terra/Luna、5.3/5.2 Codex、部分 Claude Fable/Opus/Sonnet/Haiku、Gemini 2.5 Pro/Flash、DeepSeek Flash/V4 Pro 与 OpenCode Go 目录中的聊天模型。展开每个模型的费用可查看单价、核对日期与官方来源。支持任意提供方路由名称，但不代表代理商实收。
 
-价格核对于 2026-10-23，随插件交付，不在每次刷新时联网抓价。历史日期也按当前内置/配置价格重算，不代表历史账单。来源：[OpenAI](https://developers.openai.com/api/docs/pricing)、[Codex 积分](https://learn.chatgpt.com/docs/pricing)、[Claude](https://platform.claude.com/docs/en/about-claude/pricing)、[Gemini](https://ai.google.dev/gemini-api/docs/pricing)、[DeepSeek](https://api-docs.deepseek.com/quick_start/pricing/)。逐项来源和倍率保存在 `src/host/price-catalog.ts`，界面使用同一后端数据。
+价格核对于 2026-10-23（OpenCode Go 目录为 2026-12-16），随插件交付，不在每次刷新时联网抓价。历史日期也按当前内置/配置价格重算，不代表历史账单。来源：[OpenAI](https://developers.openai.com/api/docs/pricing)、[Codex 积分](https://learn.chatgpt.com/docs/pricing)、[Claude](https://platform.claude.com/docs/en/about-claude/pricing)、[Gemini](https://ai.google.dev/gemini-api/docs/pricing)、[DeepSeek](https://api-docs.deepseek.com/quick_start/pricing/)、[OpenCode](https://opencode.ai/docs/console/models)。逐项来源和倍率保存在 `src/host/price-catalog.ts`，界面使用同一后端数据。
 
 美元卡片是 **API 等价费用估算**，以 Standard/文本付费层作参考。OpenAI、Gemini 及适用的 Claude 模型按每次请求的全部输入应用长上下文倍率，不对整个区间输入总量加价。缓存有效期未记录、缓存输入无法拆分或 DeepSeek 峰谷价有差异时显示估算区间。Gemini 按小时的缓存存储、音频/图像生成差价、服务端工具、速度档位、区域、免费额度及合同折扣不能由现有 Token 记录完整还原。
 
@@ -99,7 +99,7 @@ GPT 模型详情另列 **Codex Standard 等价积分**及官方费率，缓存�
 
 主机指标保持实时。认证 API `api/fndsh-dashboard/snapshot` 接受 Token 参数 `days=N` 或 `from=YYYY-MM-DD&to=YYYY-MM-DD`；GitHub 参数为 `git_days=N` 或 `git_from=YYYY-MM-DD&git_to=YYYY-MM-DD`，以及可选 `repository=owner/name`。每组日期不能混用预设与自定义方式。后端返回 `usageRange`、`gitRange` 及对应分桶；`github.repositoryStats` 提供全部仓库明细，不因单仓选择而改变。
 
-不同浏览器和快速切换的区间独立聚合，共享按会话 revision 缓存的数字历史，不复用其他区间的结果。GitHub 最多保留四个最近区间；账号扫描排队运行，单次扫描按配置限制并发；驱逐区间和卸载均取消所属进程。大跨度、分支多或 API 限额不足时可能较慢或返回部分结果；超过配置的分支、分页或总时限后停止本次扫描并显示部分统计，界面显示进度和失败状态。
+不同浏览器和快速切换的区间独立聚合，共享按会话持久游标增量维护的数字历史，不复用其他区间的结果。GitHub 最多保留四个最近区间；账号扫描排队运行，单次扫描按配置限制并发；驱逐区间和卸载均取消所属进程。大跨度、分支多或 API 限额不足时可能较慢或返回部分结果；超过配置的分支、分页或总时限后停止本次扫描并显示部分统计，界面显示进度和失败状态。
 
 ## 开发与验证
 
@@ -131,7 +131,7 @@ CyberStrikeAI、记忆插件等使用 FnDSH 模型时产生的数字账本也纳
 
 顶部中央时钟每秒更新，并按后台时间校准；初次打开、页面恢复及每 5 分钟重新校时，不触发每秒资源采样。`GET api/fndsh-time` 通过宿主已认证连接返回服务器 epoch 毫秒、`Asia/Shanghai` 和 UTC+8 偏移，响应不缓存；接口独立于资源/GitHub/用量收集。公共函数与协议见 `@fndsh/time`，随独立构建生成 `lib/shared/time.js`，运行时无相邻源码依赖。
 
-模型用量按 `provider/model` 区分渠道，图例、悬浮提示和模型列表都会显示提供方；`deepseek-v4.1-flash` / `deepseek-v4.1-pro` 复用 DeepSeek 官方参考价，自定义路由不再显示“暂不可估”。
+模型用量按 `provider/model` 区分渠道，图例、悬浮提示和模型列表都会显示提供方；宿主公布的提供方显示名（例如各 OpenCode 账号的 `OpenCode Go · <账号>`）优先于内部路由 ID，因此多个账号的用量可按账号区分。`deepseek-v4.1-flash` / `deepseek-v4.1-pro` 复用对应提供方的官方参考价，自定义路由不再显示“暂不可估”。
 
 用量记录按调用持久保留：会话日志删除后，已消耗的 Token 仍保留在用量缓存中并继续计入历史区间；失去文件的辅助账本也不会回退总量。缓存仍受 `maxCachedUsageRecords` 上限约束。
 

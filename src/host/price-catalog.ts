@@ -4,7 +4,7 @@ import type { Rates, PricingReference } from '../shared/contracts.js'
 export interface PriceSpec {
   reference: PricingReference; upper: Rates
   long?: { threshold: number; input: number; output: number }
-  peak?: { readonly hours: readonly (readonly [number, number])[]; readonly weekdays: readonly number[]; readonly holidays: readonly string[] }
+  peak?: { readonly hours: readonly (readonly [number, number])[]; readonly weekdays: readonly number[]; readonly holidays?: readonly string[] }
 }
 const checkedAt = '2026-10-23'
 const openai = 'https://developers.openai.com/api/docs/models/'
@@ -23,6 +23,7 @@ const CHINA_HOLIDAYS_2026 = [
   '2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04', '2026-10-05', '2026-10-06', '2026-10-07',
 ] as const
 const entries = new Map<string, PriceSpec>()
+const opencodeGoEntries = new Map<string, PriceSpec>()
 
 function add(models: string[], label: string, source: string, rates: Rates, options: {
   writeMax?: number; upper?: Rates; notes?: string[]; long?: PriceSpec['long']; peak?: PriceSpec['peak']; credits?: [number, number, number]
@@ -78,7 +79,51 @@ for (const [models, input, output, read] of [
     peak: { hours: [[1, 4], [6, 10]], weekdays: [1, 2, 3, 4, 5], holidays: CHINA_HOLIDAYS_2026 },
     notes: ['按每次调用时间套用官方峰谷价；峰时为 UTC 周一至周五 01:00–04:00、06:00–10:00，中国法定节假日全天谷价。缓存写入按未命中输入计。'] })
 
+const opencodeGo = 'https://opencode.ai/docs/console/models'
+const opencodeGoCheckedAt = '2026-12-16'
+function addGo(models: string[], rates: Rates, options: { writeMax?: number; long?: PriceSpec['long'] } = {}): void {
+  const spec: PriceSpec = { reference: { kind: 'official', label: 'OpenCode Go 官方额度价', source: opencodeGo,
+    checkedAt: opencodeGoCheckedAt, rates, notes: ['按 OpenCode Go 模型目录的标准（峰时/列表）价格计费额度；额度计量不套用谷时折扣，也不套用 DeepSeek 直接 API 的中国法定节假日例外。',
+      ...options.long ? ['超过目录阈值时按每次请求的全部输入应用上下文倍率。'] : []], credits: null, creditsSource: null },
+    upper: { ...rates, cacheWrite: options.writeMax ?? rates.cacheWrite },
+    ...options.long ? { long: options.long } : {} }
+  for (const model of models) opencodeGoEntries.set(model, spec)
+}
+for (const [models, input, output, read, write, options] of [
+  [['deepseek-v4.1-flash'], .3, 1.2, .006, null, {}],
+  [['deepseek-v4-pro'], 1.32, 3.96, .044, null, {}],
+  [['deepseek-v4.1-flash-fast'], .3, 1.2, .006, null, {}],
+  [['glm-5.3', 'glm-5.4'], 1.4, 4.4, .26, null, {}],
+  [['glm-5.3-flash'], .15, .5, .03, null, {}],
+  [['muse-spark-1.2-contributor', 'muse-spark-1.3-contributor'], .1, .2, .002, null, {}],
+  [['grok-4.7'], 2, 6, .5, null, { long: { threshold: 200000, input: 2, output: 2 } }],
+  [['minimax-m3'], .3, 1.2, .06, null, { long: { threshold: 512000, input: 2, output: 2 } }],
+  [['minimax-m3.1-flash'], .15, .6, .015, null, {}],
+  [['muse-ember-1.1-free', 'iceman-contributor-free', 'beam-contributor', 'subq-savant-1.4-free'], 0, 0, 0, 0, {}],
+  [['gemini-4-argon'], 4, 20, .2, null, {}],
+  [['hy4'], .834, 2.501, .042, null, {}],
+  [['hy4-flash'], .07, .281, .003, null, {}],
+  [['kimi-k3'], 3, 15, .3, 3, {}],
+  [['kimi-k3.1-pro'], 2, 10, .2, 2, {}],
+  [['longcat-2.5'], .3, 1.2, .006, 0, {}],
+  [['mimo-v2.6-flash'], .14, .28, .0028, null, {}],
+  [['mimo-v2.6-pro'], .435, .87, .003625, null, {}],
+  [['minimax-m4'], .8, 3.1, .05, null, {}],
+  [['qwen3.8-max'], 2, 6, .25, 2.5, {}],
+  [['qwen3.8-flash'], .15, .47, .016, .2, {}],
+  [['qwen3.7-plus'], .4, 1.6, .04, .5, { long: { threshold: 256000, input: 3, output: 3 } }],
+  [['qwen4-max'], 1.5, 4.5, .075, 1.875, { writeMax: 3 }],
+  [['step-5'], 1, 2.7, .1, null, {}],
+  [['claude-haiku-5-5'], .1, .5, .01, .125, { long: { threshold: 100000, input: 5, output: 5 } }],
+  [['gpt-5.6-luna'], .2, 1.2, .02, .25, { writeMax: .5, long: { threshold: 272000, input: 2, output: 1.5 } }],
+  [['gpt-6-luna'], .1, .5, .01, .125, { writeMax: .25, long: { threshold: 272000, input: 2, output: 1.5 } }],
+] as const) addGo([...models], { input, output, cacheRead: read, cacheWrite: write }, options)
+
 /** Only exact catalog IDs and dated snapshots of known IDs match; unknown models remain unknown. */
 export function officialPrice(model: string): PriceSpec | undefined {
   return entries.get(model) ?? entries.get(model.replace(/-(?:\d{4}-\d{2}-\d{2}|\d{8})$/, ''))
+}
+/** OpenCode Go prices match the provider route, not a model id shared with another vendor. */
+export function opencodeGoPrice(model: string): PriceSpec | undefined {
+  return opencodeGoEntries.get(model) ?? opencodeGoEntries.get(model.replace(/-(?:\d{4}-\d{2}-\d{2}|\d{8})$/, ''))
 }

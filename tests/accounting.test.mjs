@@ -112,7 +112,7 @@ test('live settlement updates the ledger without rescanning session logs', async
   const collector = new UsageCollector(persistence, [], 0)
   try {
     assert.equal((await collector.snapshot(range)).total, 180)
-    const live = { type: 'assistant/message', seq: 5, time: now, data: { turn: 2, step: 1, usage,
+    const live = { type: 'assistant/message', seq: 1, time: now, data: { turn: 2, step: 1, usage,
       stream: [], message: { role: 'assistant', content: [], source: { provider: 'test', model: 'model-a' } } } }
     collector.observe({ id: 's', inheritedEventCount: 0 }, live)
     const result = await collector.snapshot(range)

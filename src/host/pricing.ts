@@ -1,13 +1,18 @@
 /** Price disjoint usage buckets, preserving uncertainty instead of inventing missing cache data. */
 import type { Price } from '../config.js'
 import type { Rates, UsageRecord } from '../shared/contracts.js'
-import { officialPrice, type PriceSpec } from './price-catalog.js'
+import { officialPrice, opencodeGoPrice, type PriceSpec } from './price-catalog.js'
 
 export function priceFor(record: UsageRecord, prices: readonly Price[]): PriceSpec | undefined {
   const configured = prices.find(price => price.provider === record.provider && price.model === record.model)
-  if (!configured) return officialPrice(record.model)
+  if (!configured) return officialPriceFor(record.provider, record.model)
   const rates = { input: configured.input, output: configured.output, cacheRead: configured.cacheRead, cacheWrite: configured.cacheWrite }
   return { reference: { kind: 'configured', label: '自定义价格', source: null, checkedAt: null, rates, notes: ['按当前 profile 的 provider/model 精确配置估算。'], credits: null, creditsSource: null }, upper: rates }
+}
+/** Provider-aware routing: OpenCode Go never borrows a same-named model's DeepSeek or other vendor price. */
+export function officialPriceFor(provider: string, model: string): PriceSpec | undefined {
+  return provider === 'opencode-go' || provider.startsWith('opencode-go-')
+    ? opencodeGoPrice(model) : officialPrice(model)
 }
 type Bounds = { min: number; max: number }
 function chinaDate(time: number): string {
@@ -19,7 +24,7 @@ function isPeak(spec: PriceSpec, time: number): boolean {
   if (!spec.peak) return false
   const at = new Date(time), hour = at.getUTCHours(), weekday = at.getUTCDay()
   return spec.peak.weekdays.includes(weekday) && spec.peak.hours.some(([from, to]) => hour >= from && hour < to)
-    && !spec.peak.holidays.includes(chinaDate(time))
+    && !(spec.peak.holidays ?? []).includes(chinaDate(time))
 }
 function ratesFor(spec: PriceSpec, record: UsageRecord, upper: boolean): Rates {
   const rates = upper ? spec.upper : spec.reference.rates

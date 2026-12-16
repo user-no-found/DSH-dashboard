@@ -38,6 +38,8 @@ export interface UsageRecord {
 }
 export interface ModelUsage {
   provider: string; model: string; calls: number; input: number; output: number
+  /** Display label of the provider route, such as one OpenCode account. */
+  providerName?: string | null
   total: number; cost: number | null; values: number[]
   costMax: number | null; pricedCalls: number; costPartial: boolean
   credits: number | null; creditsMax: number | null; pricing: PricingReference | null
