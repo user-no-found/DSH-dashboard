@@ -1,4 +1,4 @@
-/** Mount the dashboard as a native global FnDSH panel, with lifecycle-owned styles. */
+/** Mount the dashboard as a native global DSH panel, with lifecycle-owned styles. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { ComponentType } from 'react'
 import { Dashboard } from './dashboard.js'
@@ -20,7 +20,7 @@ interface DashboardClient extends Context {
   }
 }
 export const inject = ['slots']
-const panel = 'fndsh-dashboard'
+const panel = 'dsh-dashboard'
 /** Register native sidebar navigation and a session-independent main page. */
 export function apply(ctx: DashboardClient): void {
   ctx.effect(() => () => clearSnapshots())

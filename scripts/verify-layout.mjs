@@ -8,7 +8,7 @@ export async function verifyLayout(page) {
   for (const key of ['y', 'width', 'height']) assert.ok(Math.abs(left[key] - right[key]) <= 1, `desktop panels must share ${key}`)
   assert.equal(await token.locator('.fd-summary-strip').count(), 1)
   assert.equal(await token.getByText('模型用量趋势', { exact: true }).count(), 1)
-  assert.equal(await page.locator('.fndsh-dashboard > .fd-trends').count(), 0)
+  assert.equal(await page.locator('.dsh-dashboard > .fd-trends').count(), 0)
   const headingIcon = await page.locator('.fd-header .fd-dashboard-icon').boundingBox()
   const sidebarIcon = await page.getByRole('button', { name: '资源与用量', exact: true }).locator('.fd-dashboard-icon').boundingBox()
   assert.ok(headingIcon.width >= 52 && sidebarIcon.width === 16,

@@ -13,7 +13,7 @@ export function TokenPanel({ data, matches, query, onQuery, busy, error }: {
 }) {
   const usage = matches && data?.usage.status !== 'unavailable' && data?.usage.status !== 'loading' ? data?.usage : undefined
   return <section className="fd-panel fd-token-panel" aria-label="Token 使用量" aria-busy={!matches || busy}>
-    <div className="fd-panel-head"><span className="fd-icon amber"><Icon name="token" /></span><div><h2>Token 使用量</h2><p>FnDSH 全部持久会话 · 提供方报告用量</p></div><span className="fd-badge amber">DSH USAGE</span></div>
+    <div className="fd-panel-head"><span className="fd-icon amber"><Icon name="token" /></span><div><h2>Token 使用量</h2><p>DSH 全部持久会话 · 提供方报告用量</p></div><span className="fd-badge amber">DSH USAGE</span></div>
     <RangeFilter value={query} range={matches ? data?.usageRange : undefined} today={data?.day.key} onChange={onQuery} />
     {usage && <p className="fd-footnote">{usage.cached ? '已保存的统计' : '统计更新于'} {usage.updatedAt ? formatDateTime(usage.updatedAt) : '—'}{usage.refreshing ? ' · 后台更新中' : ''}</p>}
     <div className="fd-metrics fd-token-metrics"><div className="amber"><span>区间总 Token</span><strong>{count(usage?.total)}</strong><small>{usage && !usage.exact ? '已报告下界' : '输入 + 缓存 + 输出'}</small></div><CostMetric usage={usage} /><div className="purple"><span>缓存命中率</span><strong>{percent(usage?.cacheHitPercent)}</strong><small>读取缓存 / 全部输入</small></div></div>

@@ -36,12 +36,12 @@ importers:
       '@deepseek-ai/dsh-session-persistence':
         specifier: 0.3.0-rc.1
         version: 0.3.0-rc.1(@deepseek-ai/cordis@4.2.0)(@deepseek-ai/dsh-session@0.3.0-rc.1(@deepseek-ai/cordis@4.2.0)(@deepseek-ai/dsh-llm@0.3.0-rc.1(@deepseek-ai/cordis@4.2.0)(@deepseek-ai/dsh-error@0.3.0-rc.1(@deepseek-ai/cordis@4.2.0))))(@deepseek-ai/dsh-timeout@0.3.0-rc.1(@deepseek-ai/cordis@4.2.0))
-      '@fndsh/build-config':
-        specifier: file:vendor/fndsh-build-config-0.1.0.tgz
-        version: file:vendor/fndsh-build-config-0.1.0.tgz
-      '@fndsh/time':
-        specifier: file:vendor/fndsh-time-0.1.0.tgz
-        version: file:vendor/fndsh-time-0.1.0.tgz
+      '@dsh/build-config':
+        specifier: file:vendor/dsh-build-config-0.1.0.tgz
+        version: file:vendor/dsh-build-config-0.1.0.tgz
+      '@dsh/time':
+        specifier: file:vendor/dsh-time-0.1.0.tgz
+        version: file:vendor/dsh-time-0.1.0.tgz
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.2
@@ -199,6 +199,15 @@ packages:
   '@deepseek-ai/schemastery@3.20.0':
     resolution: {integrity: sha512-5jjK2uORfj3SK+mcoK+4gBCIDxuoL1mI3BQ5IDoAgRBQE98Znuxg6CBsyJAebuQY5iVbRfACFzggUg7qVW9B+Q==}
 
+  '@dsh/build-config@file:vendor/dsh-build-config-0.1.0.tgz':
+    resolution: {integrity: sha512-W4PMI7e+GvXfB+eBUGcRl/2WlPIJ+bGUmQC/b1YomWoVhy4V3yHPzs++B10qzBgVZCRoPY9QOHLxf8AY/5cZ8A==, tarball: file:vendor/dsh-build-config-0.1.0.tgz}
+    version: 0.1.0
+
+  '@dsh/time@file:vendor/dsh-time-0.1.0.tgz':
+    resolution: {integrity: sha512-19aO7q/panF8pFBxiCYty3YuJRT1aAxqUIE80PSK4qT/bChJdnmJF7tlqgFMX4PlvbSxck3ETe4/k5w4geNjoQ==, tarball: file:vendor/dsh-time-0.1.0.tgz}
+    version: 0.1.0
+    engines: {node: '>=24.18.0 <25'}
+
   '@esbuild/aix-ppc64@0.28.2':
     resolution: {integrity: sha512-XExcO+dvLKvVtNTibSTBej1NCAbaGhWn9Ww1ZPx80qsahhPFe/8jgWP0IchNe0F3HwkU7n8ejhH8bjonqht8mQ==}
     engines: {node: '>=18'}
@@ -354,15 +363,6 @@ packages:
     engines: {node: '>=18'}
     cpu: [x64]
     os: [win32]
-
-  '@fndsh/build-config@file:vendor/fndsh-build-config-0.1.0.tgz':
-    resolution: {integrity: sha512-b4ZgN65/WCrqQWAP3bwu8Wq30eel9qinZTMwMsgsdLTd7jbiD41gG6FqwAKUckeU9r+EC4YzfO3SBLecNsRdKw==, tarball: file:vendor/fndsh-build-config-0.1.0.tgz}
-    version: 0.1.0
-
-  '@fndsh/time@file:vendor/fndsh-time-0.1.0.tgz':
-    resolution: {integrity: sha512-0+CL60lMUop/j4b6plF+mqFtBg+qeNOQX/gdWYZZ+wkm9Wb0vBWuLg/lXKUciRBcKksHoxlXv+bUJwIcyfo3Bg==, tarball: file:vendor/fndsh-time-0.1.0.tgz}
-    version: 0.1.0
-    engines: {node: '>=24.18.0 <25'}
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
@@ -542,6 +542,10 @@ snapshots:
       '@deepseek-ai/cosmokit': 1.10.0
       '@standard-schema/spec': 1.1.0
 
+  '@dsh/build-config@file:vendor/dsh-build-config-0.1.0.tgz': {}
+
+  '@dsh/time@file:vendor/dsh-time-0.1.0.tgz': {}
+
   '@esbuild/aix-ppc64@0.28.2':
     optional: true
 
@@ -619,10 +623,6 @@ snapshots:
 
   '@esbuild/win32-x64@0.28.2':
     optional: true
-
-  '@fndsh/build-config@file:vendor/fndsh-build-config-0.1.0.tgz': {}
-
-  '@fndsh/time@file:vendor/fndsh-time-0.1.0.tgz': {}
 
   '@standard-schema/spec@1.1.0': {}
 

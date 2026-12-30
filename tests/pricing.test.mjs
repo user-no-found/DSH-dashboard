@@ -46,7 +46,7 @@ test('OpenCode Go uses its own catalog prices and peak rules, not the DeepSeek A
   assert.equal(glm.models[0].pricing.label, 'OpenCode Go 官方额度价')
   const goOffPeak = estimate(record({ provider: 'opencode-go', model: 'deepseek-v4.1-flash',
     time: Date.parse('2026-10-23T12:00:00Z') }), officialPriceFor('opencode-go', 'deepseek-v4.1-flash'))
-  near(goOffPeak.usd.min, .000423)
+  near(goOffPeak.usd.min, .0002115)
   assert.equal(aggregateUsage([record({ provider: 'custom-route', model: 'glm-5.3' })], range, now, []).cost, null,
     'another provider does not borrow the OpenCode Go catalog price')
   const tier = aggregateUsage([record({ provider: 'opencode-go', model: 'grok-4.7', input: 200001, cacheRead: 0,

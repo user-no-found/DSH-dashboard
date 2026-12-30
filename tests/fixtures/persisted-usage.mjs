@@ -1,4 +1,4 @@
-/** Seed accounting fixtures only in the verifier's disposable FnDSH profile. */
+/** Seed accounting fixtures only in the verifier's disposable DSH profile. */
 import { civilKey, civilParts, civilStart, shiftDays } from '../../lib/host/civil.js'
 const DAY = 86400000
 /** Same local time-of-day N civil days earlier, so DST shifts stay consistent. */

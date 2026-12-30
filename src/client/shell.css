@@ -1,4 +1,4 @@
-.fndsh-dashboard {
+.dsh-dashboard {
   box-sizing: border-box;
   color: var(--fd-text);
   background: var(--fd-canvas);
@@ -10,25 +10,25 @@
   font-size: 13px;
   overflow: auto;
 }
-.fndsh-dashboard * {
+.dsh-dashboard * {
   box-sizing: border-box;
 }
-.fndsh-dashboard button,
-.fndsh-dashboard select {
+.dsh-dashboard button,
+.dsh-dashboard select {
   font: inherit;
 }
-.fndsh-dashboard button {
+.dsh-dashboard button {
   cursor: pointer;
 }
-.fndsh-dashboard button:focus-visible,
-.fndsh-dashboard select:focus-visible {
+.dsh-dashboard button:focus-visible,
+.dsh-dashboard select:focus-visible {
   outline: 2px solid var(--fd-green);
   outline-offset: 3px;
 }
-.fndsh-dashboard h1,
-.fndsh-dashboard h2,
-.fndsh-dashboard h3,
-.fndsh-dashboard p {
+.dsh-dashboard h1,
+.dsh-dashboard h2,
+.dsh-dashboard h3,
+.dsh-dashboard p {
   margin: 0;
 }
 .fd-header {

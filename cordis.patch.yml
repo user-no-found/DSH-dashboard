@@ -1,6 +1,6 @@
 - insert:
-    - id: fndsh-dashboard
-      name: '@fndsh/dsh-dashboard'
+    - id: dsh-dashboard
+      name: '@dsh/dsh-dashboard'
       config:
         refreshSeconds: 3
         resourceCacheSeconds: 2

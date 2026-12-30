@@ -1,5 +1,5 @@
-/* FnDSH owns the palette and publishes its aliases on body for every plugin. */
-.fndsh-dashboard {
+/* DSH owns the palette and publishes its aliases on body for every plugin. */
+.dsh-dashboard {
   --fd-text: var(--dsw-alias-label-primary);
   --fd-muted: var(--dsw-alias-label-secondary);
   --fd-weak: var(--dsw-alias-label-tertiary);
@@ -21,16 +21,16 @@
   --fd-series-7: #65a30d;
   font-family: var(--dsw-font-family);
 }
-.fndsh-dashboard .blue { --fd-accent: var(--fd-series-1); }
-.fndsh-dashboard .green { --fd-accent: var(--fd-green); }
-.fndsh-dashboard .rose { --fd-accent: var(--fd-rose); }
-.fndsh-dashboard .amber { --fd-accent: var(--fd-amber); }
-.fndsh-dashboard .purple { --fd-accent: var(--fd-series-2); }
-.fndsh-dashboard .cyan { --fd-accent: var(--fd-series-4); }
-.fndsh-dashboard :is(.blue,.green,.rose,.amber,.purple,.cyan) {
+.dsh-dashboard .blue { --fd-accent: var(--fd-series-1); }
+.dsh-dashboard .green { --fd-accent: var(--fd-green); }
+.dsh-dashboard .rose { --fd-accent: var(--fd-rose); }
+.dsh-dashboard .amber { --fd-accent: var(--fd-amber); }
+.dsh-dashboard .purple { --fd-accent: var(--fd-series-2); }
+.dsh-dashboard .cyan { --fd-accent: var(--fd-series-4); }
+.dsh-dashboard :is(.blue,.green,.rose,.amber,.purple,.cyan) {
   --fd-soft: color-mix(in srgb, var(--fd-accent) 9%, var(--fd-surface));
 }
-body[data-ds-dark-theme] .fndsh-dashboard {
+body[data-ds-dark-theme] .dsh-dashboard {
   --fd-green: #34d399;
   --fd-rose: #fb7185;
   --fd-amber: #fbbf24;

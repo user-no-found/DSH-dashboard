@@ -1,4 +1,4 @@
-/** Authenticated Host adapter for the FnDSH resources and activity dashboard. */
+/** Authenticated Host adapter for the DSH resources and activity dashboard. */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-session-persistence'
@@ -15,7 +15,7 @@ import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { clockSnapshot, TIME_API_PATH } from './shared/time.js'
 
-export const name = 'fndsh-dashboard'
+export const name = 'dsh-dashboard'
 export const inject = ['connection', 'sessionPersistence', 'profileContext']
 
 /** Register authenticated routes and dispose collector work with the plugin fiber. */
@@ -38,11 +38,11 @@ export async function apply(ctx: Context, input: unknown): Promise<void> {
   let resourceTask: Promise<ResourceSnapshot | null> | undefined
   ctx.effect(() => () => Promise.all([github.close(), resourceTask]).then(() => undefined))
   ctx.effect(() => ctx.connection.fetch.register({
-    path: '/api/fndsh-dashboard/snapshot', methods: ['GET'], requestBody: 'buffered',
+    path: '/api/dsh-dashboard/snapshot', methods: ['GET'], requestBody: 'buffered',
     fetch: async request => {
       const clientBuild = new URL(request.url).searchParams.get('client_build')
       if (clientBuild && clientBuild !== release.build) return Response.json({ code: 'DASHBOARD_BUILD_MISMATCH', release,
-        error: '页面与后台插件版本不一致。请在插件页重新启用；如提示需要重启，请重启 FnDSH 后刷新页面。' },
+        error: '页面与后台插件版本不一致。请在插件页重新启用；如提示需要重启，请重启 DSH 后刷新页面。' },
       { status: 409, headers: { 'cache-control': 'no-store' } })
       const selected = new URL(request.url).searchParams.get('repository')
       if (selected !== null && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(selected)) return Response.json({ error: '仓库名称无效' }, { status: 400 })

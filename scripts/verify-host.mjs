@@ -1,4 +1,4 @@
-/** Install the packed plugin into an isolated FnDSH Web profile and verify it in Chromium. */
+/** Install the packed plugin into an isolated DSH Web profile and verify it in Chromium. */
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -19,14 +19,14 @@ import { TIME_ZONE } from '../lib/shared/time.js'
 import { verifyTime } from './verify-time.mjs'
 
 const { values } = parseArgs({ options: {
-  fndsh: { type: 'string' }, playwright: { type: 'string' }, chromium: { type: 'string' },
+  dsh: { type: 'string' }, playwright: { type: 'string' }, chromium: { type: 'string' },
   'wait-github': { type: 'boolean', default: false },
   pnpm: { type: 'string' }, archive: { type: 'string' },
   'upgrade-from': { type: 'string' },
 } })
-if (!values.fndsh || !values.playwright || !values.chromium) throw new Error('需要 --fndsh、--playwright 和 --chromium 的本机路径')
+if (!values.dsh || !values.playwright || !values.chromium) throw new Error('需要 --dsh、--playwright 和 --chromium 的本机路径')
 const root = resolve(import.meta.dirname, '..')
-const anchor = join(resolve(values.fndsh), '.cache/payload/server/node_modules/@deepseek-ai/dsh/package.json')
+const anchor = join(resolve(values.dsh), '.cache/payload/server/node_modules/@deepseek-ai/dsh/package.json')
 const requireHost = createRequire(anchor)
 const importHost = name => import(pathToFileURL(requireHost.resolve(name)).href)
 const artifacts = join(root, 'output', 'verification')
@@ -35,13 +35,13 @@ mkdirSync(artifacts, { recursive: true })
 const verifierCache = join(homedir(), '.cache')
 mkdirSync(verifierCache, { recursive: true })
 // Keep profiles outside this package's scope: its self-reference otherwise shadows the archive.
-const temporary = mkdtempSync(join(verifierCache, 'fndsh-dashboard-host-'))
+const temporary = mkdtempSync(join(verifierCache, 'dsh-dashboard-host-'))
 process.env.DSH_HOME = join(temporary, 'home')
 process.env.DSH_AGENTS_HOME = join(temporary, 'agents')
 process.env.DSH_TELEMETRY_DISABLED = '1'
 process.env.TZ = 'America/Los_Angeles'
 process.env.NARB_NATIVE_CACHE_DIR = join(temporary, 'native')
-if (values.pnpm) process.env.PATH = `${join(resolve(values.fndsh), '.cache/payload/runtime/bin')}:/usr/local/bin:/usr/bin:/bin`
+if (values.pnpm) process.env.PATH = `${join(resolve(values.dsh), '.cache/payload/runtime/bin')}:/usr/local/bin:/usr/bin:/bin`
 const { runProfile } = await import(pathToFileURL(join(dirname(anchor), 'lib/profile-boot.js')).href)
 const appBoot = await importHost('@deepseek-ai/dsh-app-boot')
 const { runPluginCommand } = await importHost('@deepseek-ai/dsh-plugin-manager/operations')
@@ -67,7 +67,7 @@ async function selectTheme(page, dark) {
 }
 let shutdown, browser, page
 try {
-  const archive = resolve(values.archive ?? join(root, 'output', `fndsh-dsh-dashboard-${manifest.version}.tgz`))
+  const archive = resolve(values.archive ?? join(root, 'output', `dsh-dsh-dashboard-${manifest.version}.tgz`))
   const initialArchive = values['upgrade-from'] ? resolve(values['upgrade-from']) : archive
   const result = await runPluginCommand({ profile, dir: directory, installAnchor: anchor, cwd: directory }, ['add', initialArchive],
     { ...packageManager, execution: 'cli', outputBytes: 16384 })
@@ -75,13 +75,13 @@ try {
   writeFileSync(join(directory, 'cordis.patch.yml'), JSON.stringify([
     { id: 'web-runtime', config: { openBrowser: false, printUrl: false, surfaceContext: true } },
     ...values.pnpm ? [{ id: 'plugin-manager', config: { pnpmCommand: resolve(values.pnpm) } }] : [],
-    { id: 'fndsh-dashboard', config: { github: { command: gitFixture.command } } },
+    { id: 'dsh-dashboard', config: { github: { command: gitFixture.command } } },
   ]) + '\n')
   process.chdir(directory)
   const app = await runProfile({ environment: createLaunchEnvironmentSnapshot([{ source: 'process', values: process.env }]),
     profile, patchFiles: [], args: ['--port', '0', '--no-open'], ...values.pnpm ? {} : { packageManager } })
   shutdown = app.shutdown
-  console.log('FnDSH profile started')
+  console.log('DSH profile started')
   if (values.pnpm) {
     assert.equal((await app.ctx.pluginManager.removeBundle(manifest.name)).application, 'applied')
     const installed = await app.ctx.pluginManager.installBundle(initialArchive, { enabled: true })
@@ -89,14 +89,14 @@ try {
     console.log('PluginManager.installBundle passed with a restricted service PATH and configured pnpmCommand')
   }
   if (values['upgrade-from']) {
-    const entry = [...app.ctx.loader.entries()].find(entry => entry.options.id === 'fndsh-dashboard')
+    const entry = [...app.ctx.loader.entries()].find(entry => entry.options.id === 'dsh-dashboard')
     assert.equal(entry?.moduleNamespace?.apply?.toString().includes('client_build'), false, 'must load archived old Host')
     replaceIsolatedClient(directory, root)
   }
   const origin = `http://127.0.0.1:${app.ctx.webServer.port}`
-  const forbidden = await fetch(`${origin}/api/fndsh-dashboard/snapshot`)
+  const forbidden = await fetch(`${origin}/api/dsh-dashboard/snapshot`)
   assert.ok([401, 403].includes(forbidden.status), `unauthenticated API answered ${forbidden.status}`)
-  assert.ok([401, 403].includes((await fetch(`${origin}/api/fndsh-time`)).status), 'clock endpoint bypassed authentication')
+  assert.ok([401, 403].includes((await fetch(`${origin}/api/dsh-time`)).status), 'clock endpoint bypassed authentication')
   const requireBrowser = createRequire(resolve(values.playwright))
   const { chromium } = requireBrowser('playwright')
   browser = await chromium.launch({ executablePath: resolve(values.chromium), headless: true, args: ['--no-sandbox'] })
@@ -123,11 +123,11 @@ try {
     const value = document.querySelector('.fd-resource-top>strong')
     return value && value.textContent !== '—'
   }, undefined, { timeout: 30000 })
-  const response = await page.evaluate(async () => (await fetch('api/fndsh-dashboard/snapshot')).json())
+  const response = await page.evaluate(async () => (await fetch('api/dsh-dashboard/snapshot')).json())
   await verifyTime(page)
   assert.equal(response.release.build, release.build)
   const conflict = await page.evaluate(async () => {
-    const response = await fetch('api/fndsh-dashboard/snapshot?client_build=old-process-build')
+    const response = await fetch('api/dsh-dashboard/snapshot?client_build=old-process-build')
     return { status: response.status, body: await response.json() }
   })
   assert.equal(conflict.status, 409); assert.equal(conflict.body.code, 'DASHBOARD_BUILD_MISMATCH')
@@ -148,10 +148,10 @@ try {
   await page.getByRole('combobox', { name: '选择磁盘' }).selectOption('all')
   assert.equal(response.usage.total, 0, '隔离 profile 没有收费模型调用')
   await page.locator('.fd-eyebrow').first().evaluate(element => { element.textContent = '隔离验证 · GitHub 为测试数据，主机指标为实测' })
-  const invalid = await page.evaluate(async () => (await fetch('api/fndsh-dashboard/snapshot?repository=invalid')).status)
+  const invalid = await page.evaluate(async () => (await fetch('api/dsh-dashboard/snapshot?repository=invalid')).status)
   assert.equal(invalid, 400, '仓库参数应由后端验证')
   for (const query of ['days=0', 'days=367', 'from=2026-02-30&to=2026-03-01', 'from=2026-10-03&to=2026-10-01', 'git_days=0', 'git_days=367', 'git_from=2026-02-30&git_to=2026-03-01', 'git_days=7&git_from=2026-10-01&git_to=2026-10-02']) {
-    assert.equal(await page.evaluate(async query => (await fetch(`api/fndsh-dashboard/snapshot?${query}`)).status, query), 400)
+    assert.equal(await page.evaluate(async query => (await fetch(`api/dsh-dashboard/snapshot?${query}`)).status, query), 400)
   }
   console.log(JSON.stringify({ cpu: response.resources.cpu.cores, memory: response.resources.memory.total,
     usageStatus: response.usage.status }))
@@ -172,28 +172,28 @@ try {
   }
   await verifyGitPanel(page, gitFixture)
   await verifyLayout(page)
-  await Promise.all([page.waitForResponse(result => new URL(result.url()).pathname.endsWith('/fndsh-dashboard/snapshot')),
+  await Promise.all([page.waitForResponse(result => new URL(result.url()).pathname.endsWith('/dsh-dashboard/snapshot')),
     page.getByRole('button', { name: '刷新面板', exact: true }).click()])
   await page.getByRole('button', { name: '柱状图', exact: true }).click()
   await page.getByRole('button', { name: '面积图', exact: true }).click()
   await page.getByText('无法创建默认工作区，请通过“选择工作区”选择文件夹', { exact: true }).waitFor({ state: 'hidden', timeout: 10000 })
   await page.screenshot({ path: join(artifacts, 'dashboard-desktop.png'), fullPage: true })
-  const light = await page.locator('.fndsh-dashboard').evaluate(element => getComputedStyle(element).backgroundColor)
+  const light = await page.locator('.dsh-dashboard').evaluate(element => getComputedStyle(element).backgroundColor)
   await selectTheme(page, true)
-  const dark = await page.locator('.fndsh-dashboard').evaluate(element => ({ bg: getComputedStyle(element).backgroundColor,
+  const dark = await page.locator('.dsh-dashboard').evaluate(element => ({ bg: getComputedStyle(element).backgroundColor,
     text: getComputedStyle(element).color, panel: getComputedStyle(element.querySelector('.fd-panel')).backgroundColor }))
   assert.notEqual(dark.bg, light)
   assert.ok(dark.bg.match(/\d+/g).slice(0, 3).every(value => Number(value) < 80), JSON.stringify(dark))
   assert.ok(dark.text.match(/\d+/g).slice(0, 3).every(value => Number(value) > 150), JSON.stringify(dark))
   await page.emulateMedia({ colorScheme: 'dark' })
   await selectTheme(page, false)
-  assert.equal(await page.locator('.fndsh-dashboard').evaluate(element => getComputedStyle(element).backgroundColor), light)
+  assert.equal(await page.locator('.dsh-dashboard').evaluate(element => getComputedStyle(element).backgroundColor), light)
   await selectTheme(page, true)
   await page.screenshot({ path: join(artifacts, 'dashboard-dark.png'), fullPage: true })
   await page.getByRole('button', { name: '收起侧边栏', exact: true }).click()
   await page.setViewportSize({ width: 430, height: 932 })
-  await page.waitForFunction(() => document.querySelector('.fndsh-dashboard')?.clientWidth > 300)
-  assert.ok(await page.locator('.fndsh-dashboard').evaluate(element => element.scrollWidth <= element.clientWidth + 1), '移动端出现水平溢出')
+  await page.waitForFunction(() => document.querySelector('.dsh-dashboard')?.clientWidth > 300)
+  assert.ok(await page.locator('.dsh-dashboard').evaluate(element => element.scrollWidth <= element.clientWidth + 1), '移动端出现水平溢出')
   await page.setViewportSize({ width: 430, height: 2200 })
   await page.screenshot({ path: join(artifacts, 'dashboard-mobile.png'), fullPage: true })
   assert.deepEqual(errors, [], '浏览器出现运行时错误')
@@ -212,7 +212,7 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.fd-model').length === 2)
   assert.equal(await page.locator('.fd-legend button').count(), 2)
   await verifyPricing(page, populated.usage)
-  assert.ok(await page.locator('.fndsh-dashboard').evaluate(element => element.scrollWidth <= element.clientWidth + 1), '手机端展开价格详情后溢出')
+  assert.ok(await page.locator('.dsh-dashboard').evaluate(element => element.scrollWidth <= element.clientWidth + 1), '手机端展开价格详情后溢出')
   await page.locator('.fd-eyebrow').first().evaluate(element => { element.textContent = '隔离验证数据 · 不代表实际用量' })
   await page.screenshot({ path: join(artifacts, 'dashboard-pricing-mobile.png'), fullPage: true })
   await page.setViewportSize({ width: 1600, height: 1600 })
@@ -240,7 +240,7 @@ try {
   assert.equal(selected.usage.total, 1260)
   assert.equal(selected.usageRange.days, 19)
   assert.equal(selected.usageRange.granularity, 'day')
-  assert.ok(await page.locator('.fndsh-dashboard').evaluate(element => element.scrollWidth <= element.clientWidth + 1), '移动端自定义日期出现水平溢出')
+  assert.ok(await page.locator('.dsh-dashboard').evaluate(element => element.scrollWidth <= element.clientWidth + 1), '移动端自定义日期出现水平溢出')
   await page.getByRole('button', { name: '柱状图', exact: true }).click()
   await page.locator('.fd-eyebrow').first().evaluate(element => { element.textContent = '隔离验证数据 · 不代表实际用量' })
   await page.setViewportSize({ width: 1600, height: 1600 })

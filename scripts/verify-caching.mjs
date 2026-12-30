@@ -6,13 +6,13 @@ export async function verifyNonblocking({ app, page }) {
   const gate = new Promise(resolve => { release = resolve })
   persistence.list = async function (options) { await gate; return original.call(this, options) }
   try {
-    const response = page.waitForResponse(value => new URL(value.url()).pathname.endsWith('/fndsh-dashboard/snapshot'))
+    const response = page.waitForResponse(value => new URL(value.url()).pathname.endsWith('/dsh-dashboard/snapshot'))
     await page.getByRole('button', { name: '资源与用量', exact: true }).click({ timeout: 60000 })
     const first = await Promise.race([response, new Promise((_, reject) => setTimeout(() => reject(new Error('snapshot waited for session scan')), 1500))])
     const body = await first.json()
     assert.equal(body.usage.status, 'loading')
     const elapsed = await page.evaluate(async () => {
-      const start = performance.now(); await (await fetch('api/fndsh-dashboard/snapshot')).json(); return performance.now() - start
+      const start = performance.now(); await (await fetch('api/dsh-dashboard/snapshot')).json(); return performance.now() - start
     })
     assert.ok(elapsed < 1500, `cached snapshot took ${elapsed}ms while session list was blocked`)
     console.log(`Nonblocking real Host snapshot while session list is blocked: ${elapsed.toFixed(1)} ms`)
@@ -21,7 +21,7 @@ export async function verifyNonblocking({ app, page }) {
 export async function waitUsage(page, expected) {
   let value
   for (let attempt = 0; attempt < 100; attempt++) {
-    value = await page.evaluate(async () => (await fetch('api/fndsh-dashboard/snapshot')).json())
+    value = await page.evaluate(async () => (await fetch('api/dsh-dashboard/snapshot')).json())
     if (!value.usage.refreshing && value.usage.status === 'ready' && value.usage.total === expected) return value
     await new Promise(resolve => setTimeout(resolve, 50))
   }

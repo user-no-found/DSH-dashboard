@@ -8,7 +8,7 @@ export async function verifyTime(page) {
   assert.match(await clock.textContent(), /东八区 UTC\+8/)
   assert.equal(await page.locator('.fd-day b').textContent(), 'Asia/Shanghai')
   const sample = await page.evaluate(async () => {
-    const response = await fetch(new URL('api/fndsh-time', document.baseURI), { credentials: 'same-origin', cache: 'no-store' })
+    const response = await fetch(new URL('api/dsh-time', document.baseURI), { credentials: 'same-origin', cache: 'no-store' })
     if (!response.ok || response.headers.get('cache-control') !== 'no-store') throw new Error('clock endpoint unavailable')
     return response.json()
   })
@@ -16,7 +16,7 @@ export async function verifyTime(page) {
   const before = Date.parse(await display.getAttribute('datetime'))
   assert(Math.abs(before - sample.now) < 4000)
   let requests = 0
-  const observe = request => { if (new URL(request.url()).pathname.endsWith('/api/fndsh-time')) requests++ }
+  const observe = request => { if (new URL(request.url()).pathname.endsWith('/api/dsh-time')) requests++ }
   page.on('request', observe)
   await page.evaluate(() => { window.__nativeClockNow = Date.now; Date.now = () => window.__nativeClockNow() + 86400000 })
   try {

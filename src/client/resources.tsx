@@ -1,4 +1,4 @@
-/** Resource cards display only measurements reported by the FnDSH Host. */
+/** Resource cards display only measurements reported by the DSH Host. */
 import { useEffect, useState } from 'react'
 import type { ResourceSnapshot } from '../shared/contracts.js'
 import { Icon, type IconName } from './icons.js'

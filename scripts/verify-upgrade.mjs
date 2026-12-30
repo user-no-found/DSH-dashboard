@@ -7,9 +7,9 @@ import { release } from '../lib/shared/release.js'
 
 export function replaceIsolatedClient(directory, root) {
   const requireProfile = createRequire(join(directory, 'package.json'))
-  const manifest = JSON.parse(readFileSync(requireProfile.resolve('@fndsh/dsh-dashboard/package.json'), 'utf8'))
-  const target = realpathSync(requireProfile.resolve('@fndsh/dsh-dashboard/client'))
-  const hostEntry = realpathSync(requireProfile.resolve('@fndsh/dsh-dashboard'))
+  const manifest = JSON.parse(readFileSync(requireProfile.resolve('@dsh/dsh-dashboard/package.json'), 'utf8'))
+  const target = realpathSync(requireProfile.resolve('@dsh/dsh-dashboard/client'))
+  const hostEntry = realpathSync(requireProfile.resolve('@dsh/dsh-dashboard'))
   assert.ok(!readFileSync(hostEntry, 'utf8').includes('shared/release'), 'fixture package Host file must be the pre-release-metadata implementation')
   if (!target.startsWith(`${realpathSync(directory)}/`)) throw new Error('Refusing to change a module outside the isolated profile')
   // Replace the profile's directory entry, preserving any pnpm-store hard-linked inode.
@@ -19,7 +19,7 @@ export function replaceIsolatedClient(directory, root) {
   console.log(`Isolated upgrade fixture: installed package ${manifest.version}, Host source is old, replaced only its browser module`)
 }
 export async function verifyUpgrade({ page, app, archive, packageName, artifacts }) {
-  const previous = await page.evaluate(async () => (await fetch('api/fndsh-dashboard/snapshot')).json())
+  const previous = await page.evaluate(async () => (await fetch('api/dsh-dashboard/snapshot')).json())
   assert.equal(previous.release, undefined, 'upgrade fixture must run an actual old backend')
   await page.getByRole('alert').filter({ hasText: '后台尚未同步' }).waitFor()
   await page.getByText('尚未取得用量数据', { exact: true }).waitFor()
@@ -41,8 +41,8 @@ export async function verifyUpgrade({ page, app, archive, packageName, artifacts
     const metric = document.querySelector('.fd-resource-top>strong')
     return metric && metric.textContent !== '—'
   })
-  const response = await page.evaluate(async () => (await fetch('api/fndsh-dashboard/snapshot')).json())
+  const response = await page.evaluate(async () => (await fetch('api/dsh-dashboard/snapshot')).json())
   assert.equal(response.release.build, release.build)
-  assert.equal(await page.locator('.fndsh-dashboard').getByRole('alert').count(), 0)
+  assert.equal(await page.locator('.dsh-dashboard').getByRole('alert').count(), 0)
   console.log('Upgrade passed: old Host/new page reproduced; packaged backend upgrade restores live measurements')
 }

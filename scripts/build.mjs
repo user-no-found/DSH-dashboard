@@ -1,4 +1,4 @@
-/** Emit Node declarations/runtime and register a lazy browser module in FnDSH. */
+/** Emit Node declarations/runtime and register a lazy browser module in DSH. */
 import { execFileSync } from 'node:child_process'
 import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -12,7 +12,7 @@ rmSync(new URL('../lib/', import.meta.url), { recursive: true, force: true })
 execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '-p', 'tsconfig.json'], { stdio: 'inherit' })
 // tsc compiles the client only for type checking; the browser bundle below is the single client entry.
 rmSync(new URL('../lib/client/', import.meta.url), { recursive: true, force: true })
-for (const extension of ['js', 'd.ts']) cpSync(new URL('index.' + extension, import.meta.resolve('@fndsh/time')), new URL('../lib/shared/time.' + extension, import.meta.url))
+for (const extension of ['js', 'd.ts']) cpSync(new URL('index.' + extension, import.meta.resolve('@dsh/time')), new URL('../lib/shared/time.' + extension, import.meta.url))
 writeFileSync(new URL('../lib/shared/release.js', import.meta.url), releaseSource)
 await build({
   entryPoints: ['src/client/plugin.tsx'], outfile: 'lib/client.js', bundle: true,

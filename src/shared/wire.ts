@@ -7,7 +7,7 @@ function check(value: boolean, field: string): asserts value {
   if (!value) throw new Error(`面板返回数据异常（${field}），请重新读取；持续出现时请重新加载插件后台。`)
 }
 export function snapshotUrl(base: string): URL {
-  const url = new URL('api/fndsh-dashboard/snapshot', base)
+  const url = new URL('api/dsh-dashboard/snapshot', base)
   url.searchParams.set('client_build', release.build)
   return url
 }
@@ -15,7 +15,7 @@ export function snapshotUrl(base: string): URL {
 function assertSnapshot(value: unknown): asserts value is DashboardSnapshot {
   check(record(value), 'snapshot')
   if (!record(value.release) || typeof value.release.version !== 'string' || value.release.build !== release.build || value.release.protocol !== release.protocol) {
-    throw new Error('检测到页面已更新，但插件后台尚未同步。请在插件页重新启用；如提示需要重启，请重启 FnDSH 后刷新页面。源码链接安装建议更换为打包归档。')
+    throw new Error('检测到页面已更新，但插件后台尚未同步。请在插件页重新启用；如提示需要重启，请重启 DSH 后刷新页面。源码链接安装建议更换为打包归档。')
   }
   check(finite(value.now) && finite(value.refreshSeconds) && value.refreshSeconds >= 1, 'now/refreshSeconds')
   check(record(value.day) && finite(value.day.start) && finite(value.day.end) && value.day.end > value.day.start
@@ -38,7 +38,7 @@ function assertSnapshot(value: unknown): asserts value is DashboardSnapshot {
 }
 export function parseSnapshot(value: unknown): DashboardSnapshot { assertSnapshot(value); return value }
 export async function readSnapshot(response: Response): Promise<DashboardSnapshot> {
-  if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('面板接口没有返回数据，请刷新 FnDSH 页面并确认登录状态。')
+  if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('面板接口没有返回数据，请刷新 DSH 页面并确认登录状态。')
   let body: unknown
   try { body = await response.json() }
   catch { throw new Error('面板接口返回的数据不完整，请稍后重新读取。') }

@@ -81,17 +81,21 @@ for (const [models, input, output, read] of [
 
 const opencodeGo = 'https://opencode.ai/docs/console/models'
 const opencodeGoCheckedAt = '2026-12-16'
-function addGo(models: string[], rates: Rates, options: { writeMax?: number; long?: PriceSpec['long'] } = {}): void {
+const opencodeGoPeak = { hours: [[1, 4], [6, 10]] as readonly (readonly [number, number])[],
+  weekdays: [1, 2, 3, 4, 5] as readonly number[] }
+function addGo(models: string[], rates: Rates, options: { writeMax?: number; long?: PriceSpec['long']; peak?: boolean } = {}): void {
+  const upper: Rates = options.peak ? { input: rates.input * 2, output: rates.output * 2,
+    cacheRead: rates.cacheRead * 2, cacheWrite: rates.cacheWrite === null ? null : rates.cacheWrite * 2 }
+    : { ...rates, cacheWrite: options.writeMax ?? rates.cacheWrite }
   const spec: PriceSpec = { reference: { kind: 'official', label: 'OpenCode Go 官方额度价', source: opencodeGo,
-    checkedAt: opencodeGoCheckedAt, rates, notes: ['按 OpenCode Go 模型目录的标准（峰时/列表）价格计费额度；额度计量不套用谷时折扣，也不套用 DeepSeek 直接 API 的中国法定节假日例外。',
+    checkedAt: opencodeGoCheckedAt, rates, notes: ['按 OpenCode Go 模型目录报价与调用时间套用峰谷倍率；不套用 DeepSeek 直接 API 的中国法定节假日例外。',
       ...options.long ? ['超过目录阈值时按每次请求的全部输入应用上下文倍率。'] : []], credits: null, creditsSource: null },
-    upper: { ...rates, cacheWrite: options.writeMax ?? rates.cacheWrite },
-    ...options.long ? { long: options.long } : {} }
+    upper, ...options.long ? { long: options.long } : {}, ...options.peak ? { peak: opencodeGoPeak } : {} }
   for (const model of models) opencodeGoEntries.set(model, spec)
 }
 for (const [models, input, output, read, write, options] of [
-  [['deepseek-v4.1-flash'], .3, 1.2, .006, null, {}],
-  [['deepseek-v4-pro'], 1.32, 3.96, .044, null, {}],
+  [['deepseek-v4.1-flash'], .15, .6, .003, null, { peak: true }],
+  [['deepseek-v4-pro'], .66, 1.98, .022, null, { peak: true }],
   [['deepseek-v4.1-flash-fast'], .3, 1.2, .006, null, {}],
   [['glm-5.3', 'glm-5.4'], 1.4, 4.4, .26, null, {}],
   [['glm-5.3-flash'], .15, .5, .03, null, {}],
